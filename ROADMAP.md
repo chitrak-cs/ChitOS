@@ -1,6 +1,6 @@
 # ChitOS roadmap
 
-**M0–M2 passed on 16 December 2026.** M3 is next, covering CPU tables and exception handling. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
+**M0–M3 passed on 16 December 2026.** M4 is next, covering physical memory ownership and allocation. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
 
 The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md) for reproduction steps.
 
@@ -71,3 +71,24 @@ The [diagnostics implementation](docs/notes/M2.md) passed `make -j4 test compdb`
 | Starter font | Run `20261216T051428Z-aonkwgac` passed the eight boots and GDB with Spleen. Its BIOS display was inspected before switching the default to ChitOS. |
 
 The console is ASCII-only. Panic registers represent the diagnostic routine's live state. Hardware exception frames arrive in M3. Only one emulated CPU was used. No physical devices were tested.
+
+## M3 evidence · 16 December 2026
+
+**Revision and command.** A clean local clone of `c3f6cca` ran the documented setup with cached, checksum-verified downloads, then `make -j6 test compdb`. The clone had no previous kernel outputs. Its ISO SHA-256 was `e148e3edfd0770404c89a26260242483674e7c1d48ec3944d73e6d8a694f6f2e`. See the [UEFI capture](docs/boot-m3.png), [interrupt contract](docs/interrupts.md) and [M3 notes](docs/notes/M3.md). The M1 marker remains the early boot checkpoint. CPU discovery and table installation follow it.
+
+**Kernel tests.** Run `20261216T052836Z-xdrjgd0h` passed 40 of 40 cases. Each row below ran on both max and qemu64 under both OVMF and SeaBIOS. Each exception or breakpoint PC was independently resolved against the corresponding ELF with LLVM, for 24 addresses in all.
+
+| Case | Expected and observed in all four profiles |
+| --- | --- |
+| Tables | Active GDTR, IDTR, TR and selectors matched. All 256 gates checked. Software entries on IST2 and IST3 switched stacks and returned. |
+| Breakpoint | Vector 3, error 0. IRETQ resumed after INT3 with register sentinels and direction flag intact. |
+| Invalid opcode | Vector 6, error 0. Saved RIP and frame zero named ud_selftest. |
+| Divide error | Vector 0, error 0. Saved RIP and frame zero named de_selftest. |
+| Page fault | Vector 14, error 0. CR2 was 0x1000 and the decoded cause was an absent page on a supervisor read in pf_selftest. |
+| Noncanonical address | Vector 13, error 0. gp_selftest reported no selector. |
+| Invalid selector | Vector 13, error 0x38. selector_selftest reported GDT index 7 with the external bit clear. |
+| Prior diagnostics | Console, panic and signed-overflow tests passed with their expected guest exit codes. |
+
+**Regression and controls.** Run `20261216T052939Z-f23x825x` passed eight normal boots and the GDB check. The first max-CPU guest on each firmware passed framebuffer verification. Run `20261216T052953Z-uwasu6j1` correctly classified the deliberately broken entry as FAIL. Host sanitizer tests, formatting, ELF permissions, the runtime and all 256 linked stub encodings passed. In a separate check, seven altered page-fault transcripts were rejected. All seven new cases also passed in a BIOS max debug build. The alternate Spleen font passed UEFI normal and BIOS debug display checks.
+
+**Limits.** Single-CPU TCG guests only. The emergency-stack probes exercised gate transitions, without a physical NMI or machine check. The double-fault gate and stack were inspected. The stack-overflow double-fault test needs M5 guard pages. External interrupt delivery remains disabled until M8.

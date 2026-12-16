@@ -2,9 +2,9 @@
 
 ChitOS is an experimental x86-64 operating system written in freestanding C and assembly. It boots through Limine on UEFI and legacy BIOS. The same hybrid ISO runs under both firmware profiles in QEMU.
 
-The kernel now renders boot diagnostics in its own 8×16 bitmap font and reports panic backtraces with function names. M2 is complete. CPU exception handling is next. This is an early kernel without a shell or keyboard input.
+ChitOS displays boot diagnostics in its own 8×16 bitmap font. It installs its own CPU tables, reports exceptions with registers and named stack frames, and can resume after a handled breakpoint. Physical memory management is next. The kernel has no shell or keyboard input yet.
 
-![ChitOS framebuffer captured from the M2 UEFI guest](docs/boot.png)
+![ChitOS framebuffer captured from the M3 UEFI guest](docs/boot-m3.png)
 
 ## Quick start
 
@@ -22,7 +22,7 @@ make run
 
 Use `make run-bios` for legacy BIOS or `make debug` for a paused guest. Boot messages appear on serial in the launching terminal. The kernel halts after reporting its result.
 
-[Architecture](ARCHITECTURE.md) · [Roadmap and test evidence](ROADMAP.md) · [Build and debugging guide](CONTRIBUTING.md) · [Boot contract](docs/boot-contract.md)
+[Architecture](ARCHITECTURE.md) · [Roadmap and test evidence](ROADMAP.md) · [Build and debugging guide](CONTRIBUTING.md) · [Boot contract](docs/boot-contract.md) · [Exception handling](docs/interrupts.md)
 
 ## Licensing
 

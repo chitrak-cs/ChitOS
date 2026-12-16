@@ -43,3 +43,7 @@ All entries are accepted unless explicitly flagged. Later milestones still requi
 ## First boot contract
 
 Limine loads the ELF on either firmware, maps the three segments and transfers to the C entry with interrupts disabled. ChitOS verifies the handoff, initializes COM1, reports the build and guest state, then emits `CHITOS-M1-BOOT-OK` and halts. The harness checks firmware, banner and marker in order within a deadline. See the [handoff details](docs/boot-contract.md).
+
+## CPU exception handling · 16 December 2026
+
+M3 replaces the loader's GDT with bootstrap-CPU code, data and TSS descriptors, loads the task register and installs 256 interrupt gates. The kernel uses one shared frame layout for returning traps and fatal exceptions. Separate 16 KiB stacks protect double fault, NMI and machine check from a damaged regular stack. Maskable interrupts remain disabled until the controller and acknowledgement paths exist. See the [vector map, frame offsets and sources](docs/interrupts.md).
