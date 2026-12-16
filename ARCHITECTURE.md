@@ -31,9 +31,9 @@ All entries are accepted unless explicitly flagged. Later milestones still requi
 | D8 | Static ELF64 at `0xffffffff80000000` with separate RX, R and RW loads | M1 aligns to 4 KiB and retains requests in RW memory. M5 reuses the boundaries |
 | D9 | GNU Make, dependency files and compilation database for incremental builds | M1 keeps outputs in `build/` |
 | D10 | xorriso and Limine BIOS installation for a shared image | M1 uses optical media. GPT storage waits for M17 |
-| D11 | Polled COM1 at 115200 8N1 for early observable output | M1 tests serial. Debugcon covers UART failure. Framebuffer console waits for M2 |
+| D11 | Polled COM1 at 115200 8N1 for early observable output | M1 tests serial. Debugcon covers UART failure. M2 mirrors output to the framebuffer |
 | D12 | QEMU debug exit for deterministic test completion | M1 normal boot halts after the marker. The failure fixture halts silently and the monitor verifies its instruction pointer. M2 adds ktest exit codes |
-| D13 | Owner approved Limine (BSD-2-Clause) and the protocol header (0BSD) | M1 includes upstream notices. A permissively licensed starter font was approved for M2. uACPI and mlibc remain unapproved |
+| D13 | Owner approved Limine (BSD-2-Clause) and the protocol header (0BSD) | M1 includes upstream notices. M2 uses original ChitOS glyphs by default. Spleen 2.3.0 (BSD-2-Clause) is the approved fallback. uACPI and mlibc remain unapproved |
 | D14 | Owner selected [MIT](LICENSE) on 16 December 2026 | Covers original code, artwork and documentation. Upstream components retain their own terms |
 | D15 | Four-level paging simplifies the address space | M1 fixes minimum and maximum to four levels. M5 owns the tables |
 | D16 | ChitOS syscall numbers and System V-style register conventions | M18 uses RAX for number and RDI, RSI, RDX, R10, R8, R9 for arguments. Validate user return state before return |

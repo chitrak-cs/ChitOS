@@ -47,10 +47,20 @@ make test
 
 The normal build produces `build/kernel.elf`, `build/kernel.map`, `build/chitos.iso` and `build/compile_commands.json`. The compilation database is linked at the root for clangd. `make clean` removes build outputs including logs. `make distclean` also removes local tools and cached downloads. Re-run setup after distclean.
 
-- `make run` boots UEFI. `make run-bios` uses SeaBIOS. Read the banner in the launching terminal. M1 stops after the marker. Close the VM or press Ctrl+C. Without a display, use `tools/run-qemu run --headless` after building the ISO.
-- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` is reserved for M2.
+- `make run` boots UEFI. `make run-bios` uses SeaBIOS. Read the banner in the launching terminal and the graphical guest window. M2 halts after the diagnostics. Close the VM or press Ctrl+C. Without a display, use `tools/run-qemu run --headless` after building the ISO.
+- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log and framebuffer checks with ASan and UBSan.
 - `make test` runs both static checks and then boots twice for every firmware and CPU pairing under TCG. Each attempt gets a fresh folder in `build/test-logs/`. A passing serial log contains the matching build ID, firmware, loader, memory and framebuffer fields, then exactly one complete `CHITOS-M1-BOOT-OK` line. The monitor must report the kernel stopped at its halt label. The deadline is 20 seconds per guest.
 - To reproduce the negative control directly, run `make build/broken/chitos.iso` then `tools/run-qemu broken`. Expect FAIL and exit 1. The `negative` mode used by the suite passes only for that specific silent halt. A timeout, panic, early reset or QEMU error cannot satisfy it.
+
+## Diagnostics and fonts
+
+The default font is [ChitOS](fonts/chitos.hex), drawn as six columns of pixels per glyph. Each hex pair is one row, from the most significant of the six bits on the left to the least significant on the right. The [packer](tools/make-font) adds side bearings and doubles each row vertically to produce an 8×16 PSF2 cell. The 95 printable ASCII characters include a blank space. Other alphabets are outside the current console scope.
+
+Run `make FONT=spleen iso` to use the [Spleen starter font](third_party/spleen/README.md) or `make FONT=chitos iso` to switch back. Pass the same setting to `make run` or `make test` for that build. The first max-CPU test in each firmware profile captures a QEMU screenshot and checks the title and boot marker against the selected font.
+
+Run `make ktest` for the three in-kernel diagnostics tests. Each uses a separate boot image in `build/ktest/` with a specific `ktest=` argument. The success case exits QEMU with 33. For the two intentional panics, the harness requires 35, the expected reason, a register snapshot, a matching stack frame and the failure summary. The guest emits a failure record even when the host correctly recognizes the expected panic.
+
+The debug kernel uses Clang's minimal non-recovering UBSan runtime hooks. The two-pass link generates the symbol table with `tools/symbols`. For an unsymbolized address, use `llvm-addr2line-18 -f -e build/kernel.elf ADDRESS` with the matching ELF. Use `build/debug/kernel.elf` for the overflow test.
 
 ## Source debugging
 

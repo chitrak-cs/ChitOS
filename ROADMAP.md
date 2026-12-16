@@ -1,6 +1,6 @@
 # ChitOS roadmap
 
-**M0 and M1 passed on 16 December 2026.** M2 is underway. The owner approved a permissively licensed starter font followed by an original ChitOS design. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
+**M0–M2 passed on 16 December 2026.** M3 is next, covering CPU tables and exception handling. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
 
 The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md) for reproduction steps.
 
@@ -57,3 +57,17 @@ The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md
 **Logs** — In `build/test-logs/` the main runs were `20261216T050349Z-8ib5a5a4` and `20261216T050403Z-00b6ucec`. Clean checkout runs were `20261216T050400Z-shbg5x91` and `20261216T050414Z-aloyszwk` under `build/checkout.9KepJjKI/build/test-logs/`. The separate low-optimization debug session also stopped at the correct source line. Both system OVMF files retained their original hashes.
 
 **Scope** — One emulated CPU, 512 MiB, TCG, q35. The banner goes to serial. The kernel reports framebuffer dimensions but has no graphical console, keyboard handling or shell. No physical device testing. See [M1 notes](docs/notes/M1.md).
+
+## M2 evidence · 16 December 2026
+
+The [diagnostics implementation](docs/notes/M2.md) passed `make -j4 test compdb` at commit `d51c2ca`. SHA-256 of the tested ISO was `c40240f9a972ccebcc989ce685722e2e5795d7298863f9fd561e488a12eb91b8`.
+
+| Check | Expected and observed |
+| --- | --- |
+| Host logic | Formatting matched libc for the supported cases. Truncation, integer limits, ring wrap, duplicate sinks, scrolling, alternate channel order and padded pitch passed under ASan and UBSan. |
+| Boot regression | Run `20261216T051827Z-_47rxz7i` passed eight fresh boots plus the GDB hardware breakpoint. The first max-CPU guest in each firmware mode passed pixel checks for the title and marker. [UEFI capture](docs/boot.png) |
+| In-kernel tests | Run `20261216T051826Z-z0lqgbso` passed the console case and matched intentional panics for `panic_selftest` and `ubsan_selftest`, including named frames, messages and exit codes. |
+| Negative control | Run `20261216T051842Z-b147c1g_` correctly reported FAIL for the broken entry in 0.36 seconds. |
+| Starter font | Run `20261216T051428Z-aonkwgac` passed the eight boots and GDB with Spleen. Its BIOS display was inspected before switching the default to ChitOS. |
+
+The console is ASCII-only. Panic registers represent the diagnostic routine's live state. Hardware exception frames arrive in M3. Only one emulated CPU was used. No physical devices were tested.
