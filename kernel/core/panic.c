@@ -34,10 +34,17 @@ static const struct symbol *resolve(uintptr_t pc)
 
 // Limine provides at least 64 KiB. Stop before the artificial return slot.
 // Walk toward the entry frame only, never follow a backward or unaligned link.
-static void trace(uintptr_t fp)
+static void trace(uintptr_t fp, uintptr_t fault_pc)
 {
     emergency_printf("Backtrace:\r\n");
-    for (unsigned i = 0;
+    unsigned number = 0;
+    if (fault_pc) {
+        emergency_printf("  #0 %p ", (void *)fault_pc);
+        print_symbol(fault_pc);
+        emergency_printf("\r\n");
+        number++;
+    }
+    for (unsigned i = number;
          i < 24 && fp >= stack_top - 65536 && fp < stack_top && !(fp & 7) && stack_top - fp >= 16;
          ++i) {
         const uintptr_t *frame = (const uintptr_t *)fp;
@@ -55,7 +62,16 @@ static void trace(uintptr_t fp)
     }
 }
 
-_Noreturn void panic(const char *fmt, ...)
+void print_symbol(uintptr_t pc)
+{
+    const struct symbol *sym = resolve(pc);
+    if (sym)
+        emergency_printf("%s+0x%lx", sym->name, pc - sym->address);
+    else
+        emergency_printf("<unknown>");
+}
+
+void panic_begin(void)
 {
     disable_interrupts();
     if (__atomic_test_and_set(&panicking, __ATOMIC_RELAXED)) {
@@ -64,13 +80,23 @@ _Noreturn void panic(const char *fmt, ...)
     }
     console_color(0xff937a);
     emergency_printf("\r\nCHITOS-PANIC ");
+}
+
+_Noreturn void panic(const char *fmt, ...)
+{
+    panic_begin();
     va_list ap;
     va_start(ap, fmt);
     emergency_vprintf(fmt, ap);
     va_end(ap);
     emergency_printf("\r\n");
     dump_registers();
-    trace((uintptr_t)__builtin_frame_address(0));
+    panic_finish((uintptr_t)__builtin_frame_address(0), 0);
+}
+
+_Noreturn void panic_finish(uintptr_t frame, uintptr_t fault_pc)
+{
+    trace(frame, fault_pc);
     if (running_test) {
         emergency_printf("KTEST %s FAIL panic\r\nKTEST-SUMMARY passed=0 failed=1\r\n",
                          running_test->name);

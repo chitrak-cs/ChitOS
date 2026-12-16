@@ -3,7 +3,8 @@
 include mk/toolchain.mk
 SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c kernel/lib/format.c \
            kernel/core/log.c kernel/core/console.c kernel/arch/x86_64/snapshot.c \
-           kernel/core/ktest.c kernel/core/panic.c kernel/core/ubsan.c kernel/arch/x86_64/cpu.c
+           kernel/core/ktest.c kernel/core/panic.c kernel/core/ubsan.c kernel/arch/x86_64/cpu.c \
+           kernel/arch/x86_64/tables.c kernel/arch/x86_64/exceptions.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -33,18 +34,22 @@ build/font.o: kernel/core/font.S $(FONT_FILE) Makefile build/id.h
 	@mkdir -p build
 	$(CC) --target=x86_64-unknown-none-elf -g -DFONT_FILE='"$(FONT_FILE)"' -c $< -o $@
 
+build/entry.o: kernel/arch/x86_64/entry.S kernel/arch/x86_64/interrupt.h Makefile
+	@mkdir -p build
+	$(CC) --target=x86_64-unknown-none-elf -g -c $< -o $@
+
 define variant
 $(1)/objects := $$(patsubst %.c,$(1)/%.o,$$(SOURCES))
 $(1)/%.o: %.c Makefile mk/toolchain.mk build/id.h
 	@mkdir -p $$(@D)
 	$$(CC) $$(CFLAGS) $(2) -include build/id.h -MMD -MP -MJ $$@.json -c $$< -o $$@
-$(1)/pass1.elf: $$($(1)/objects) build/font.o $$(LINKER)
-	$$(LD) $$(LDFLAGS) -T $$(LINKER) -o $$@ $$($(1)/objects) build/font.o
+$(1)/pass1.elf: $$($(1)/objects) build/font.o build/entry.o $$(LINKER)
+	$$(LD) $$(LDFLAGS) -T $$(LINKER) -o $$@ $$($(1)/objects) build/font.o build/entry.o
 $(1)/symbols.o: $(1)/pass1.elf tools/symbols
 	tools/symbols $$< > $(1)/symbols.S
 	$$(CC) --target=x86_64-unknown-none-elf -c $(1)/symbols.S -o $$@
-$(1)/kernel.elf: $$($(1)/objects) build/font.o $$(LINKER) $(1)/symbols.o
-	$$(LD) $$(LDFLAGS) -T $$(LINKER) -Map=$(1)/kernel.map -o $$@ $$($(1)/objects) build/font.o $(1)/symbols.o
+$(1)/kernel.elf: $$($(1)/objects) build/font.o build/entry.o $$(LINKER) $(1)/symbols.o
+	$$(LD) $$(LDFLAGS) -T $$(LINKER) -Map=$(1)/kernel.map -o $$@ $$($(1)/objects) build/font.o build/entry.o $(1)/symbols.o
 $(1)/chitos.iso: $(1)/kernel.elf boot/limine.conf $$(LOADER)/version tools/make-iso LICENSE third_party/spleen/LICENSE
 	XORRISO=$$(XORRISO) tools/make-iso $(1)
 -include $$($(1)/objects:.o=.d)

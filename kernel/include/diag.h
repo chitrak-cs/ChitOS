@@ -2,6 +2,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+void panic_begin(void);
+void print_symbol(uintptr_t pc);
+_Noreturn void panic_finish(uintptr_t frame, uintptr_t fault_pc);
 void panic_init(uintptr_t top);
 _Noreturn void panic(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define KASSERT(condition)                                                                         \

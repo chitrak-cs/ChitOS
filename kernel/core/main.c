@@ -2,6 +2,7 @@
 #include "cpu.h"
 #include "diag.h"
 #include "early.h"
+#include "interrupt.h"
 #include "log.h"
 #include <limine.h>
 
@@ -89,6 +90,7 @@ _Noreturn void kmain(void)
     console_color(0x9cb8dd);
     log_message(INFO, "cpu", "x86-64 / 4-level paging");
     cpu_detect();
+    interrupt_init();
     log_message(INFO, "console", "COM1 + framebuffer / %u bpp", (unsigned)display->bpp);
     log_message(INFO, "font", "%s / 8x16", CHITOS_FONT);
     log_message(INFO, "kernel", "Diagnostics ready");
