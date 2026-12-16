@@ -1,0 +1,45 @@
+# ChitOS architecture
+
+## Requirements accepted on 16 December 2026
+
+These decisions define the initial release and the platform used to verify it.
+
+| ID | Decision and consequence | Applies from |
+| --- | --- | --- |
+| R1 | Target x86-64 long mode only. Keep machine code in `kernel/arch/x86_64/`. | M1 |
+| R2 | Use C and minimal assembly for CPU operations and transitions. | M1 |
+| R3 | Use Clang and LLVM for consistent kernel and user builds. | M1 |
+| R4 | Use Limine and its native protocol to enter a 64-bit kernel. | M1 |
+| R5 | Use a modular monolithic kernel. Keep one privileged address space with explicit subsystem interfaces. | M1, M13–14 |
+| R6 | Run routine tests in disposable QEMU guests to isolate host state. | M1 |
+| R7 | Keep debug symbols and use GDB over a private QEMU socket for source-level diagnosis. | M1 |
+| R8 | Owner selected GPT-6.3 Astra. Apply the same evidence requirements to AI contributions. | M0 |
+
+## Decision record · 16 December 2026
+
+All entries are accepted unless explicitly flagged. Later milestones still require their own evidence.
+
+| ID | Choice and rationale | Consequence |
+| --- | --- | --- |
+| D1 | UEFI first, BIOS second to expose firmware assumptions | M1 tests one hybrid ISO under OVMF and SeaBIOS |
+| D2 | Pin [Limine 12.11.3](https://github.com/Limine-Bootloader/Limine/releases/tag/v12.11.3) and its matching protocol to prevent drift | M0 verifies [checksums](third_party/limine.version) before building the host tool |
+| D3 | Base revision 6, highest in the [pinned specification](https://github.com/Limine-Bootloader/limine-protocol/blob/877c2d4c50e170575f8b8e7fbf7b8fa89b1dc157/PROTOCOL.md) | M1 checks the negotiated revision before reading responses |
+| D4 | Ubuntu LLVM 18 matches installed Clang | M0 uses LLD and matching LLVM inspection tools |
+| D5 | Owner chose Clang integrated assembler and AT&T syntax | M1 onward uses inline instructions or preprocessed .S sources |
+| D6 | GNU C17 for Clang 18 support | M1 builds explicitly select the dialect |
+| D7 | Freestanding kernel model, static non-PIE, no red zone, FP/SIMD or stack protector, full symbols and frame pointers | M1 uses O2 normally and a low-optimization debug build. Revisit protection in M21 |
+| D8 | Static ELF64 at `0xffffffff80000000` with separate RX, R and RW loads | M1 aligns to 4 KiB and retains requests in RW memory. M5 reuses the boundaries |
+| D9 | GNU Make, dependency files and compilation database for incremental builds | M1 keeps outputs in `build/` |
+| D10 | xorriso and Limine BIOS installation for a shared image | M1 uses optical media. GPT storage waits for M17 |
+| D11 | Polled COM1 at 115200 8N1 for early observable output | M1 tests serial. Debugcon covers UART failure. Framebuffer console waits for M2 |
+| D12 | QEMU debug exit for deterministic test completion | M1 normal boot halts after the marker. The failure fixture halts silently and the monitor verifies its instruction pointer. M2 adds ktest exit codes |
+| D13 | Owner approved Limine (BSD-2-Clause) and the protocol header (0BSD) | M1 includes upstream notices. A permissively licensed starter font was approved for M2. uACPI and mlibc remain unapproved |
+| D14 | Owner selected [MIT](LICENSE) on 16 December 2026 | Covers original code, artwork and documentation. Upstream components retain their own terms |
+| D15 | Four-level paging simplifies the address space | M1 fixes minimum and maximum to four levels. M5 owns the tables |
+| D16 | ChitOS syscall numbers and System V-style register conventions | M18 uses RAX for number and RDI, RSI, RDX, R10, R8, R9 for arguments. Validate user return state before return |
+| D17 | q35, TCG, 512 MiB, max and qemu64 for CPU coverage | M1 starts with one CPU. M12 adds four CPUs |
+| D18 | Keep page zero unmapped, discover the direct map, reserve distinct virtual windows | M5 must check overlap and fix addresses. M14 modules stay within the top 2 GiB |
+
+## First boot contract
+
+Limine loads the ELF on either firmware, maps the three segments and transfers to the C entry with interrupts disabled. ChitOS verifies the handoff, initializes COM1, reports the build and guest state, then emits `CHITOS-M1-BOOT-OK` and halts. The harness checks firmware, banner and marker in order within a deadline. See the [handoff details](docs/boot-contract.md).

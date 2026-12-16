@@ -2,3 +2,7 @@
 /.tools/
 /compile_commands.json
 __pycache__/
+
+# Private project and assistant context
+/PLAN.md
+/AGENTS.md
