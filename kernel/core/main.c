@@ -5,6 +5,8 @@
 #include "early.h"
 #include "interrupt.h"
 #include "log.h"
+#include "paging.h"
+#include "pmm.h"
 #include <limine.h>
 
 // See docs/boot-contract.md and the corresponding features of protocol 877c2d4.
@@ -38,6 +40,25 @@ static volatile uint64_t end[] RECORD("end") = LIMINE_REQUESTS_END_MARKER;
 
 extern const uint8_t font_start[], font_end[];
 _Noreturn void kmain(void);
+static char command_line[1024];
+
+static _Noreturn void vm_online(void)
+{
+    guarded_ist_init();
+    panic_init(kernel_stacks[0].top);
+    KASSERT(paging_controls_ok());
+    uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+    KASSERT(sp >= kernel_stacks[0].top - STACK_BYTES && sp < kernel_stacks[0].top);
+    struct frame_stats stats = pmm_stats(&physical_memory);
+    log_message(INFO, "vm", "CR3=0x%lx used=%zu free=%zu", active_root().value,
+                stats.total - stats.free, stats.free);
+    console_color(0x5de4be);
+    kprintf("CHITOS-M5-VM-OK\r\n");
+    log_message(INFO, "kernel", "Diagnostics ready");
+    ktest_select(command_line);
+    kprintf("\r\nSystem halted.  No input expected.\r\n");
+    halt();
+}
 
 _Noreturn void kmain(void)
 {
@@ -82,23 +103,25 @@ _Noreturn void kmain(void)
     console_color(0x5de4be);
     kprintf("ChitOS    /    KERNEL DIAGNOSTICS\r\n\r\n");
     console_color(0xe4edfc);
-    kprintf("ChitOS M1 build=%s\r\nfirmware=%s loader=%s %s\r\n"
+    kprintf("ChitOS M5 build=%s\r\nfirmware=%s loader=%s %s\r\n"
             "memmap=%lu hhdm=0x%lx framebuffer=%lux%lu\r\n",
             CHITOS_BUILD_ID, firmware, loader->name, loader->version, memmap.response->entry_count,
             hhdm.response->offset, display->width, display->height);
     console_color(0x5de4be);
     kprintf("CHITOS-M1-BOOT-OK\r\n\r\n");
     console_color(0x9cb8dd);
-    log_message(INFO, "cpu", "x86-64 / 4-level paging");
     cpu_detect();
     interrupt_init();
     memory_init(memmap.response, (virt_addr){hhdm.response->offset}, executable_address.response,
                 display, rsdp.response, mp.response, module.response);
-    log_message(INFO, "console", "COM1 + framebuffer / %u bpp", (unsigned)display->bpp);
-    log_message(INFO, "font", "%s / 8x16", CHITOS_FONT);
-    log_message(INFO, "kernel", "Diagnostics ready");
-    console_color(0x5de4be);
-    ktest_select(executable_cmdline.response->cmdline);
-    kprintf("\r\nSystem halted.  No input expected.\r\n");
-    halt();
+    log_message(INFO, "console", "COM1 + %u bpp / %s 8x16", (unsigned)display->bpp, CHITOS_FONT);
+    const char *args = executable_cmdline.response->cmdline;
+    if (args) {
+        for (size_t i = 0; args[i]; ++i) {
+            if (i == sizeof(command_line) - 1)
+                panic("boot command line too long");
+            command_line[i] = args[i];
+        }
+    }
+    vm_init(vm_online);
 }

@@ -10,6 +10,7 @@
 #define VECTOR_COUNT 256
 
 #ifndef __ASSEMBLER__
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -26,6 +27,8 @@ _Static_assert(sizeof(struct interrupt_frame) == FRAME_BYTES, "interrupt frame")
 
 typedef void (*interrupt_handler)(const struct interrupt_frame *frame);
 void interrupt_init(void);
+void guarded_ist_init(void);
+bool on_df_stack(const struct interrupt_frame *frame);
 void interrupt_dispatch(const struct interrupt_frame *frame);
 void interrupt_set_handler(uint8_t vector, interrupt_handler handler);
 #endif

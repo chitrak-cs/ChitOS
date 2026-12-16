@@ -12,11 +12,12 @@ static void baseline(struct frame_stats before)
 }
 
 // Walk the unmodified handoff copy, independent of the allocator's spans and
-// search hint. First-fit returns singles in order on a fresh, empty pool.
+// search hint. M5 consumes only first-fit singles during bootstrap. Skip
+// that prefix of eligible pages, including page tables and active stacks.
 // Replaying the walk needs no scratch allocation even at exhaustion.
 static size_t walk_frames(struct frame_stats before, bool release)
 {
-    size_t count = 0;
+    size_t count = 0, busy = before.total - before.free;
     uint64_t bitmap_end = before.bitmap.value + before.bitmap_pages * PAGE_SIZE;
     for (size_t i = 0; i < boot.map.count; i++) {
         const struct limine_memmap_entry *e = &boot.map.entries[i];
@@ -25,6 +26,10 @@ static size_t walk_frames(struct frame_stats before, bool release)
         for (uint64_t p = e->base; p < e->base + e->length; p += PAGE_SIZE) {
             if (p < LOW_RESERVED || (p >= before.bitmap.value && p < bitmap_end))
                 continue;
+            if (busy) {
+                --busy;
+                continue;
+            }
             if (release) {
                 KASSERT(!free_frames(&physical_memory, (phys_addr){p}, 1));
             } else {
@@ -41,21 +46,21 @@ static size_t walk_frames(struct frame_stats before, bool release)
 KTEST(pmm_exhaust, "memory", false)
 {
     struct frame_stats before = pmm_stats(&physical_memory);
-    KASSERT(before.free && before.free == before.total);
+    KASSERT(before.free && before.free < before.total);
     KASSERT(free_frames(&physical_memory, before.bitmap, 1) == -PMM_EINVAL);
     KASSERT(free_frames(&physical_memory, (phys_addr){0}, 1) == -PMM_EINVAL);
     KASSERT(free_frames(&physical_memory, boot.kernel, 1) == -PMM_EINVAL);
-    KASSERT(walk_frames(before, false) == before.total);
+    KASSERT(walk_frames(before, false) == before.free);
     KASSERT(!pmm_stats(&physical_memory).free);
     phys_addr frame = {123};
     KASSERT(alloc_frame(&physical_memory, false, &frame) == -PMM_ENOMEM);
     KASSERT(frame.value == 123);
-    KASSERT(walk_frames(before, true) == before.total);
+    KASSERT(walk_frames(before, true) == before.free);
     baseline(before);
     KASSERT(!alloc_frame(&physical_memory, false, &frame));
     KASSERT(!free_frames(&physical_memory, frame, 1));
     baseline(before);
-    kprintf("PMM exhausted=%zu error=-12 restored=%zu\r\n", before.total, before.free);
+    kprintf("PMM exhausted=%zu error=-12 restored=%zu\r\n", before.free, before.free);
 }
 
 KTEST(pmm_runs, "memory", false)

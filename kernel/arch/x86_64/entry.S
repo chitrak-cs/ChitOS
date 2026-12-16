@@ -96,3 +96,17 @@ interrupt_common:
     iretq
 .size interrupt_common, .-interrupt_common
 .section .note.GNU-stack,"",@progbits
+
+.text
+// SysV entry RSP=8 mod 16, RDI=new PML4 physical address, RSI=aligned stack
+// top, RDX=continuation. Replace CR3, RSP and RBP, then call with RSP aligned.
+// No return. IF stays clear. The new frame chain ends at the zeroed RBP.
+.global switch_vm
+.type switch_vm,@function
+switch_vm:
+    movq %rdi,%cr3
+    movq %rsi,%rsp
+    xorq %rbp,%rbp
+    call *%rdx
+    ud2
+.size switch_vm, .-switch_vm

@@ -6,6 +6,7 @@ SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c ker
            kernel/core/ktest.c kernel/core/panic.c kernel/core/ubsan.c kernel/arch/x86_64/cpu.c \
            kernel/arch/x86_64/tables.c kernel/arch/x86_64/exceptions.c kernel/arch/x86_64/fault_tests.c
 SOURCES += kernel/core/boot.c kernel/mm/bootmem.c kernel/mm/pmm.c kernel/mm/pmm_tests.c
+SOURCES += kernel/mm/ranges.c kernel/mm/vm.c kernel/arch/x86_64/paging.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -95,6 +96,8 @@ test-host: build/chitos.psf
 	build/test-console
 	$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -iquote kernel/include -Ithird_party tests/host/pmm.c kernel/mm/bootmem.c kernel/mm/pmm.c -o build/test-pmm
 	build/test-pmm
+	$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -iquote kernel/include -Ithird_party tests/host/ranges.c kernel/mm/ranges.c -o build/test-ranges
+	build/test-ranges
 check-elf: all
 	$(READELF) -lW build/kernel.elf
 	$(OBJDUMP) -d build/kernel.elf > build/kernel.dis

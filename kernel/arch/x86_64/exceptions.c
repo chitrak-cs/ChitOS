@@ -8,7 +8,7 @@ static interrupt_handler handlers[VECTOR_COUNT];
 
 void interrupt_set_handler(uint8_t vector, interrupt_handler handler)
 {
-    KASSERT(vector != 8);
+    KASSERT(vector != 8 && vector != 14);
     handlers[vector] = handler;
 }
 
@@ -41,10 +41,21 @@ static void decode(const struct interrupt_frame *f, uintptr_t cr2)
     }
 }
 
+// M18 can resolve a user fault or terminate its task. Supervisor faults
+// remain fatal even if the failing access targets a lower-half address.
+static bool user_page_fault(const struct interrupt_frame *frame, uintptr_t address)
+{
+    (void)frame;
+    (void)address;
+    return false;
+}
+
 void interrupt_dispatch(const struct interrupt_frame *f)
 {
     uintptr_t cr2;
     __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
+    if (f->vector == 14 && (f->cs & 3) == 3 && user_page_fault(f, cr2))
+        return;
     if (f->vector < VECTOR_COUNT && f->vector != 8 && handlers[f->vector]) {
         handlers[f->vector](f);
         return;
@@ -53,6 +64,8 @@ void interrupt_dispatch(const struct interrupt_frame *f)
     panic_begin();
     emergency_printf("%s vector=%lu error=0x%lx\r\n", name, f->vector, f->error);
     decode(f, cr2);
+    if (f->vector == 8)
+        emergency_printf("DF IST1=%d frame=0x%lx CR2=0x%lx\r\n", on_df_stack(f), (uintptr_t)f, cr2);
     emergency_printf("RIP=%p ", (void *)f->rip);
     print_symbol(f->rip);
     emergency_printf("\r\nRSP=%lx CS=%lx SS=%lx RFLAGS=%lx\r\n", f->rsp, f->cs, f->ss, f->rflags);

@@ -5,7 +5,8 @@
 struct cpu_info {
     char vendor[13];
     unsigned family, model, stepping;
-    bool nx, x2apic, tsc, invariant_tsc, rdtscp, tsc_deadline;
+    unsigned physical_bits;
+    bool pat, pge, nx, x2apic, tsc, invariant_tsc, rdtscp, tsc_deadline;
     bool sse, xsave, smep, smap, umip, pcid, page1g, rdrand;
 };
 

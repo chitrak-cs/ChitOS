@@ -24,6 +24,7 @@ NM = os.environ.get("NM", "llvm-nm-18")
 ADDR2LINE = os.environ.get("ADDR2LINE", "llvm-addr2line-18")
 OVMF = Path(os.environ.get("OVMF_DIR", "/usr/share/OVMF"))
 MARKER = "CHITOS-M1-BOOT-OK"
+VM_MARKER = "CHITOS-M5-VM-OK"
 
 
 def guest_command(folder, image, firmware, cpu):
@@ -97,7 +98,7 @@ def verify_display(folder, monitor, deadline, text):
     name = Path("build/id.h").read_text().split('"')[3]
     font = Path("build/chitos.psf" if name == "chitos" else "third_party/spleen/spleen.psf")
     glyphs = font.read_bytes()[32:]
-    for row, line in ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (5, text)):
+    for row, line in ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (5, text), (17, VM_MARKER)):
         for col, c in enumerate(line):
             for y in range(16):
                 bits = glyphs[16 * ord(c) + y]
@@ -150,11 +151,27 @@ def memory_frames(output):
     return expected if expected > 0 and tuple(map(int, frames[0])) == (expected, expected) else 0
 
 
+def vm_frames(output):
+    """The loader and active roots must differ. Count only remaining free frames."""
+    before = memory_frames(output)
+    switch = re.search(r"CR3 (0x[0-9a-f]+) -> (0x[0-9a-f]+) / 2M leaves=([1-9]\d*)\n", output)
+    live = re.search(r"CR3=(0x[0-9a-f]+) used=(\d+) free=(\d+)\n" + VM_MARKER + r"\n", output)
+    if (not before or not switch or not live or output.count(VM_MARKER) != 1 or
+            not 0 <= output.find(MARKER) < switch.start() < live.start() < output.find("Diagnostics ready")):
+        return 0
+    old, new = (int(switch[i], 16) for i in (1, 2))
+    used, free = int(live[2]), int(live[3])
+    if (not new or old == new or new % 4096 or int(live[1], 16) != new or
+            used < 29 or used + free != before):
+        return 0
+    return free
+
+
 def classify(folder, child, elf, firmware, deadline):
     symbols = sp.check_output([NM, elf], timeout=3)
     address = re.search(rb"^([0-9a-f]+) T chitos_halted$", symbols, re.M)[1]
     expected_id = Path("build/id.h").read_text().split('"')[1]
-    banner = (rf"ChitOS M1 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
+    banner = (rf"ChitOS M5 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
               rf"memmap=[1-9]\d* hhdm=0x[0-9a-f]+ framebuffer=[1-9]\d*x[1-9]\d*\n{MARKER}\n")
     while time.monotonic() < deadline:
         result = child.poll()
@@ -180,7 +197,7 @@ def classify(folder, child, elf, firmware, deadline):
             if (serial.count(MARKER) == 1 and re.search(banner, serial) and
                     "GDT + TSS / IDT=256 IST=3 IF=0" in serial and
                     re.search(r"\w{12} family=\d+ model=\d+ stepping=\d+", serial) and
-                    memory_frames(serial) and "Diagnostics ready" in serial):
+                    vm_frames(serial)):
                 if folder.name in ("bios-max-1", "uefi-max-1"):
                     if not verify_display(folder, monitor, deadline, MARKER):
                         return "FAIL"
@@ -260,7 +277,7 @@ def classify_ktest(folder, child, elf, name, firmware, deadline):
         return "RESET"
     if status not in (33, 35):
         return "QEMU-ERROR"
-    frames = memory_frames(output)
+    frames = vm_frames(output)
     if (not frames or output.count(MARKER) != 1 or "CHITOS-FAIL" in output or
             f"firmware={firmware} " not in output or f"running {name}\n" not in output):
         return "FAIL"

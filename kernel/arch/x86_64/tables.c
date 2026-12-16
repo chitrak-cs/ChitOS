@@ -1,6 +1,7 @@
 #include "diag.h"
 #include "interrupt.h"
 #include "log.h"
+#include "vm.h"
 
 // Intel SDM vol. 3A, Segment Descriptors, 64-Bit Mode TSS, IA-32e Mode IDT.
 // These tables belong to the bootstrap CPU. No interrupt source is enabled.
@@ -23,7 +24,7 @@ _Static_assert(sizeof(struct tss64) == 104 && offsetof(struct tss64, ist) == 36,
 _Static_assert(sizeof(struct gate) == 16 && sizeof(struct table_ptr) == 10, "IDT ABI");
 
 static _Alignas(16) struct tss64 tss;
-static _Alignas(16) uint8_t stacks[3][16384];
+static _Alignas(16) uint8_t early_ist[3][IST_BYTES];
 static _Alignas(16) struct gate idt[VECTOR_COUNT];
 static _Alignas(16) uint64_t gdt[] = {
     0,
@@ -55,7 +56,7 @@ void interrupt_init(void)
 {
     tss.io_map = sizeof(tss); // Outside the descriptor limit. No I/O bitmap.
     for (unsigned i = 0; i < 3; i++)
-        tss.ist[i] = (uintptr_t)stacks[i] + sizeof(stacks[i]);
+        tss.ist[i] = (uintptr_t)early_ist[i] + IST_BYTES;
     uintptr_t base = (uintptr_t)&tss;
     gdt[TSS_SEL / 8] = (sizeof(tss) - 1) | ((base & 0xffffff) << 16) | (0x89ull << 40) |
                        ((base & 0xff000000) << 32);
@@ -75,13 +76,26 @@ void interrupt_init(void)
     log_message(INFO, "tables", "GDT + TSS / IDT=256 IST=3 IF=0");
 }
 
+void guarded_ist_init(void)
+{
+    for (unsigned i = 0; i < 3; i++)
+        tss.ist[i] = kernel_stacks[i + 1].top;
+    tss.rsp[0] = kernel_stacks[0].top;
+}
+
+bool on_df_stack(const struct interrupt_frame *frame)
+{
+    return (uintptr_t)frame >= tss.ist[0] - IST_BYTES &&
+           (uintptr_t)frame <= tss.ist[0] - sizeof(*frame);
+}
+
 // SGDT/SIDT/STR read the live processor state, not just our intended layout.
 static unsigned ist_seen;
 static void check_ist(const struct interrupt_frame *f)
 {
     KASSERT(f->vector == 2 || f->vector == 18);
     unsigned slot = f->vector == 2 ? 1 : 2;
-    uintptr_t low = (uintptr_t)stacks[slot], high = low + sizeof(stacks[slot]);
+    uintptr_t high = kernel_stacks[slot + 1].top, low = high - IST_BYTES;
     KASSERT((uintptr_t)f >= low && (uintptr_t)f <= high - sizeof(*f));
     KASSERT(f->rsp < low || f->rsp >= high);
     KASSERT(f->error == 0 && !(f->rflags & (1u << 9)));
@@ -106,7 +120,7 @@ KTEST(tables_selftest, "x86", false)
         if (i)
             KASSERT(target != vector_entries[i - 1]);
     }
-    KASSERT(idt[8].ist == 1 && tss.ist[0] == (uintptr_t)stacks[0] + sizeof(stacks[0]));
+    KASSERT(idt[8].ist == 1 && tss.ist[0] == kernel_stacks[1].top);
     interrupt_set_handler(2, check_ist);
     interrupt_set_handler(18, check_ist);
     // Synthetic entries only. Neither vector takes a hardware error code.

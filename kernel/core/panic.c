@@ -2,6 +2,7 @@
 #include "diag.h"
 #include "early.h"
 #include "log.h"
+#include "vm.h"
 
 struct symbol {
     uintptr_t address;
@@ -32,7 +33,7 @@ static const struct symbol *resolve(uintptr_t pc)
     return lo == __ksym_start ? NULL : lo - 1;
 }
 
-// Limine provides at least 64 KiB. Stop before the artificial return slot.
+// Both the loader and guarded bootstrap stacks have a 64 KiB trace bound.
 // Walk toward the entry frame only, never follow a backward or unaligned link.
 static void trace(uintptr_t fp, uintptr_t fault_pc)
 {
@@ -44,8 +45,8 @@ static void trace(uintptr_t fp, uintptr_t fault_pc)
         emergency_printf("\r\n");
         number++;
     }
-    for (unsigned i = number;
-         i < 24 && fp >= stack_top - 65536 && fp < stack_top && !(fp & 7) && stack_top - fp >= 16;
+    for (unsigned i = number; i < 24 && fp >= stack_top - STACK_BYTES && fp < stack_top &&
+                              !(fp & 7) && stack_top - fp >= 16;
          ++i) {
         const uintptr_t *frame = (const uintptr_t *)fp;
         uintptr_t pc = frame[1];

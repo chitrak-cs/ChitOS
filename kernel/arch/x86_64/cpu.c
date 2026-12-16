@@ -32,6 +32,8 @@ void cpu_detect(void)
         if (family == 6 || family == 15)
             cpu->model |= (id.a >> 12) & 0xf0;
         cpu->stepping = id.a & 15;
+        cpu->pge = id.d & (1u << 13);
+        cpu->pat = id.d & (1u << 16);
         cpu->tsc = id.d & (1u << 4);
         cpu->sse = id.d & (1u << 25);
         cpu->pcid = id.c & (1u << 17);
@@ -55,6 +57,8 @@ void cpu_detect(void)
     }
     if (max_extended >= 0x80000007)
         cpu->invariant_tsc = cpuid(0x80000007).d & (1u << 8);
+
+    cpu->physical_bits = max_extended >= 0x80000008 ? cpuid(0x80000008).a & 255 : 36;
 
     log_message(INFO, "cpu", "%s family=%u model=%u stepping=%u", cpu->vendor, cpu->family,
                 cpu->model, cpu->stepping);
