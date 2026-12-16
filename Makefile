@@ -1,7 +1,9 @@
 .DEFAULT_GOAL := all
 .DELETE_ON_ERROR:
 include mk/toolchain.mk
-SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c
+SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c kernel/lib/format.c \
+           kernel/core/log.c kernel/core/console.c
+FONT := third_party/spleen/spleen.psf
 LINKER := kernel/arch/x86_64/linker.ld
 LOADER := .tools/limine
 .PHONY: all iso run run-bios debug test test-host clean distclean compdb format-check check-elf FORCE
@@ -14,14 +16,18 @@ build/id.h: FORCE
 	@cmp -s $@.new $@ || mv $@.new $@
 
 # Keep the normal, debugger and deliberately broken builds independent.
+build/font.o: kernel/core/font.S $(FONT) Makefile
+	@mkdir -p build
+	$(CC) --target=x86_64-unknown-none-elf -g -DFONT_FILE='"$(FONT)"' -c $< -o $@
+
 define variant
 $(1)/objects := $$(patsubst %.c,$(1)/%.o,$$(SOURCES))
 $(1)/%.o: %.c Makefile mk/toolchain.mk build/id.h
 	@mkdir -p $$(@D)
 	$$(CC) $$(CFLAGS) $(2) -include build/id.h -MMD -MP -MJ $$@.json -c $$< -o $$@
-$(1)/kernel.elf: $$($(1)/objects) $$(LINKER)
-	$$(LD) $$(LDFLAGS) -T $$(LINKER) -Map=$(1)/kernel.map -o $$@ $$($(1)/objects)
-$(1)/chitos.iso: $(1)/kernel.elf boot/limine.conf $$(LOADER)/version tools/make-iso
+$(1)/kernel.elf: $$($(1)/objects) build/font.o $$(LINKER)
+	$$(LD) $$(LDFLAGS) -T $$(LINKER) -Map=$(1)/kernel.map -o $$@ $$($(1)/objects) build/font.o
+$(1)/chitos.iso: $(1)/kernel.elf boot/limine.conf $$(LOADER)/version tools/make-iso LICENSE third_party/spleen/LICENSE
 	XORRISO=$$(XORRISO) tools/make-iso $(1)
 -include $$($(1)/objects:.o=.d)
 endef
@@ -43,12 +49,14 @@ run-bios: iso
 debug: build/debug/chitos.iso
 	tools/run-qemu debug
 test-host:
-	@echo 'No host unit suite yet (planned for M2).'
+	@mkdir -p build
+	$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -iquote kernel/include tests/host/format.c kernel/lib/format.c -o build/test-format
+	build/test-format
 check-elf: all
 	$(READELF) -lW build/kernel.elf
 	$(OBJDUMP) -d build/kernel.elf > build/kernel.dis
 	tools/check-elf build/kernel.elf
-test: iso build/broken/chitos.iso check-elf format-check
+test: test-host iso build/broken/chitos.iso check-elf format-check
 	tools/run-qemu test
 	tools/run-qemu negative
 clean:

@@ -1,4 +1,6 @@
+#include "console.h"
 #include "early.h"
+#include "log.h"
 #include <limine.h>
 
 // See docs/boot-contract.md and the corresponding features of protocol 877c2d4.
@@ -30,17 +32,8 @@ static volatile struct limine_paging_mode_request paging RECORD("body") = {
     .max_mode = LIMINE_PAGING_MODE_X86_64_4LVL};
 static volatile uint64_t end[] RECORD("end") = LIMINE_REQUESTS_END_MARKER;
 
-static void number(uint64_t value, unsigned radix)
-{
-    char buf[21];
-    char *p = buf + sizeof(buf);
-    *--p = 0;
-    do {
-        *--p = "0123456789abcdef"[value % radix];
-        value /= radix;
-    } while (value);
-    serial_write(p);
-}
+extern const uint8_t font_start[], font_end[];
+_Noreturn void kmain(void);
 
 _Noreturn void kmain(void)
 {
@@ -73,20 +66,28 @@ _Noreturn void kmain(void)
         halt();
     }
 
-    serial_write("ChitOS M1 build=" CHITOS_BUILD_ID "\r\nfirmware=");
-    serial_write(firmware);
-    serial_write(" loader=");
-    serial_write(loader->name);
-    serial_write(" ");
-    serial_write(loader->version);
-    serial_write("\r\nmemmap=");
-    number(memmap.response->entry_count, 10);
-    serial_write(" hhdm=0x");
-    number(hhdm.response->offset, 16);
-    serial_write(" framebuffer=");
-    number(fb->framebuffers[0]->width, 10);
-    serial_write("x");
-    number(fb->framebuffers[0]->height, 10);
-    serial_write("\r\nCHITOS-M1-BOOT-OK\r\n");
+    struct limine_framebuffer *display = fb->framebuffers[0];
+    log_message(DEBUG, "entry", "Limine handoff accepted");
+    log_register(serial_write);
+    if (!console_init(display, font_start, (uintptr_t)font_end - (uintptr_t)font_start)) {
+        serial_write("CHITOS-FAIL framebuffer or font unavailable\r\n");
+        halt();
+    }
+    log_register(console_write);
+    console_color(0x5de4be);
+    kprintf("ChitOS    /    KERNEL DIAGNOSTICS\r\n\r\n");
+    console_color(0xe4edfc);
+    kprintf("ChitOS M1 build=%s\r\nfirmware=%s loader=%s %s\r\n"
+            "memmap=%lu hhdm=0x%lx framebuffer=%lux%lu\r\n",
+            CHITOS_BUILD_ID, firmware, loader->name, loader->version, memmap.response->entry_count,
+            hhdm.response->offset, display->width, display->height);
+    console_color(0x5de4be);
+    kprintf("CHITOS-M1-BOOT-OK\r\n\r\n");
+    console_color(0x9cb8dd);
+    log_message(INFO, "cpu", "x86-64 / 4-level paging");
+    log_message(INFO, "console", "COM1 + framebuffer / %u bpp", (unsigned)display->bpp);
+    log_message(INFO, "kernel", "Diagnostics ready");
+    console_color(0x5de4be);
+    kprintf("\r\nSystem halted.  No input expected.\r\n");
     halt();
 }

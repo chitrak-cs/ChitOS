@@ -5,6 +5,8 @@ out=$1
 tree="$out/iso-root"
 loader=.tools/limine
 mkdir -p "$tree/boot/limine" "$tree/EFI/BOOT" "$tree/licenses/limine"
+cp LICENSE "$tree/licenses/ChitOS.txt"
+cp third_party/spleen/LICENSE "$tree/licenses/Spleen.txt"
 cp "$out/kernel.elf" "$tree/boot/"
 cp boot/limine.conf "$loader"/limine-{bios.sys,bios-cd.bin,uefi-cd.bin} "$tree/boot/limine/"
 cp "$loader"/BOOTX64.EFI "$tree/EFI/BOOT/"
