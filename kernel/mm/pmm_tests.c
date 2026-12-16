@@ -3,6 +3,7 @@
 #include "log.h"
 #include "pmm.h"
 #include "string.h"
+#include "vm.h"
 
 static void baseline(struct frame_stats before)
 {
@@ -15,7 +16,7 @@ static void baseline(struct frame_stats before)
 // search hint. M5 consumes only first-fit singles during bootstrap. Skip
 // that prefix of eligible pages, including page tables and active stacks.
 // Replaying the walk needs no scratch allocation even at exhaustion.
-static size_t walk_frames(struct frame_stats before, bool release)
+static size_t walk_frames(struct frame_stats before, phys_addr *last)
 {
     size_t count = 0, busy = before.total - before.free;
     uint64_t bitmap_end = before.bitmap.value + before.bitmap_pages * PAGE_SIZE;
@@ -30,12 +31,11 @@ static size_t walk_frames(struct frame_stats before, bool release)
                 --busy;
                 continue;
             }
-            if (release) {
+            if (!last) {
                 KASSERT(!free_frames(&physical_memory, (phys_addr){p}, 1));
             } else {
-                phys_addr frame;
-                KASSERT(!alloc_frame(&physical_memory, false, &frame));
-                KASSERT(frame.value == p);
+                KASSERT(!alloc_frame(&physical_memory, false, last));
+                KASSERT(last->value == p);
             }
             count++;
         }
@@ -50,12 +50,22 @@ KTEST(pmm_exhaust, "memory", false)
     KASSERT(free_frames(&physical_memory, before.bitmap, 1) == -PMM_EINVAL);
     KASSERT(free_frames(&physical_memory, (phys_addr){0}, 1) == -PMM_EINVAL);
     KASSERT(free_frames(&physical_memory, boot.kernel, 1) == -PMM_EINVAL);
-    KASSERT(walk_frames(before, false) == before.free);
+    phys_addr last = {0};
+    KASSERT(walk_frames(before, &last) == before.free);
     KASSERT(!pmm_stats(&physical_memory).free);
     phys_addr frame = {123};
     KASSERT(alloc_frame(&physical_memory, false, &frame) == -PMM_ENOMEM);
     KASSERT(frame.value == 123);
-    KASSERT(walk_frames(before, true) == before.free);
+    // A fresh lower-half path needs three table frames. Force failure after
+    // the first allocation and prove it was unlinked and returned to the PMM.
+    KASSERT(!free_frames(&physical_memory, last, 1));
+    virt_addr va = {0x400000};
+    KASSERT(vm_map(va, before.bitmap, PAGE_SIZE, VM_READ) == -VM_ENOMEM);
+    struct translation t;
+    KASSERT(vm_translate(va, &t) == -VM_ENOENT);
+    KASSERT(pmm_stats(&physical_memory).free == 1);
+    KASSERT(!alloc_frame(&physical_memory, false, &frame) && frame.value == last.value);
+    KASSERT(walk_frames(before, NULL) == before.free);
     baseline(before);
     KASSERT(!alloc_frame(&physical_memory, false, &frame));
     KASSERT(!free_frames(&physical_memory, frame, 1));

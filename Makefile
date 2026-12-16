@@ -6,7 +6,7 @@ SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c ker
            kernel/core/ktest.c kernel/core/panic.c kernel/core/ubsan.c kernel/arch/x86_64/cpu.c \
            kernel/arch/x86_64/tables.c kernel/arch/x86_64/exceptions.c kernel/arch/x86_64/fault_tests.c
 SOURCES += kernel/core/boot.c kernel/mm/bootmem.c kernel/mm/pmm.c kernel/mm/pmm_tests.c
-SOURCES += kernel/mm/ranges.c kernel/mm/vm.c kernel/arch/x86_64/paging.c
+SOURCES += kernel/mm/ranges.c kernel/mm/vm.c kernel/arch/x86_64/paging.c kernel/arch/x86_64/vm_tests.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -62,6 +62,7 @@ $(eval $(call variant,build/broken,-O2 -DCHITOS_BROKEN_ENTRY))
 
 KTESTS := console_selftest panic_selftest ubsan_selftest tables_selftest bp_selftest \
           ud_selftest de_selftest pf_selftest gp_selftest selector_selftest pmm_exhaust pmm_runs pmm_double_free
+KTESTS += vm_layout vm_mapping text_selftest nx_selftest guard_selftest df_selftest
 build/ktest/ubsan_selftest/kernel.elf build/ktest/pmm_double_free/kernel.elf: build/debug/kernel.elf
 	@mkdir -p $(@D)
 	cp $< $@

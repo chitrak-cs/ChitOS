@@ -1,6 +1,7 @@
 #include "diag.h"
 #include "interrupt.h"
 #include "log.h"
+#include "vm.h"
 
 // Intel SDM vol. 2: UD2, DIV, INT3, MOV. Use explicit instructions so the
 // compiler cannot optimize away an invalid C expression. All tests enter
@@ -19,7 +20,7 @@ KTEST(de_selftest, "x86", true)
 
 KTEST(pf_selftest, "x86", true)
 {
-    // The Limine rev 6 entry mappings leave this lower-half page absent.
+    // The kernel page tables leave this lower-half page absent.
     uintptr_t address = 0x1000ul;
     __asm__ volatile("movq (%%rax), %%rax" : "+a"(address) : : "memory");
 }
@@ -70,4 +71,39 @@ KTEST(bp_selftest, "x86", false)
     KASSERT(breakpoints == 1 && (flags & 0x600) == 0x400);
     KASSERT(cookie == 0x123456789abcdef0ul && high == 0x1122334455667788ul);
     kprintf("#BP resumed after IRETQ with flags and registers intact\r\n");
+}
+
+KTEST(text_selftest, "vm", true)
+{
+    // Write to the first byte of the executable segment with CR0.WP set.
+    __asm__ volatile("movb $0,(%0)" : : "r"(IMAGE_BASE) : "memory");
+}
+
+// If NX is broken, RET returns to the caller and the expected-panic case fails.
+static uint8_t nx_target = 0xc3;
+__attribute__((noinline)) static void fetch_data(void)
+{
+    __asm__ volatile("call *%0" : : "r"(&nx_target) : "memory");
+}
+
+KTEST(nx_selftest, "vm", true)
+{
+    kprintf("NX target=%p\r\n", (void *)&nx_target);
+    fetch_data();
+}
+
+KTEST(guard_selftest, "vm", true)
+{
+    uintptr_t address = kernel_stacks[0].guard.value;
+    __asm__ volatile("movq (%0),%%rax" : : "r"(address) : "rax", "memory");
+}
+
+KTEST(df_selftest, "vm", true)
+{
+    // IF clear. Move RSP to the aligned bottom of the active stack, preserving
+    // RBP for diagnostics. PUSH crosses the guard. Delivery of #PF also needs
+    // that page, forcing #DF on IST1. No return, no stack use between steps.
+    uintptr_t bottom = kernel_stacks[0].guard.value + PAGE_SIZE;
+    __asm__ volatile("movq %0,%%rsp; pushq $0; ud2" : : "r"(bottom) : "memory");
+    __builtin_unreachable();
 }
