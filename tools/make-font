@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Pack the original six-column ChitOS drawings as an 8x16 ASCII PSF2."""
+from pathlib import Path
+import struct
+import sys
+
+glyphs = {}
+for line in Path("fonts/chitos.hex").read_text().splitlines():
+    key, drawing = line.split()
+    rows = bytes.fromhex(drawing)
+    if len(key) != 1 or key in glyphs or len(rows) not in (7, 8) or max(rows) >= 64:
+        raise SystemExit(f"Invalid drawing for {key!r}")
+    # One pixel side bearings. Descenders use the eighth design row.
+    glyphs[key] = bytes(v << 1 for v in rows for _ in range(2)).ljust(16, b'\0')
+if set(glyphs) != set(map(chr, range(33, 127))):
+    raise SystemExit("Expected every non-space printable ASCII character")
+header = struct.pack("<8I", 0x864ab572, 0, 32, 0, 128, 16, 16, 8)
+Path(sys.argv[1]).write_bytes(header + b"".join(glyphs.get(chr(i), bytes(16)) for i in range(128)))

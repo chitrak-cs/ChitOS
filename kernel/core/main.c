@@ -86,6 +86,7 @@ _Noreturn void kmain(void)
     console_color(0x9cb8dd);
     log_message(INFO, "cpu", "x86-64 / 4-level paging");
     log_message(INFO, "console", "COM1 + framebuffer / %u bpp", (unsigned)display->bpp);
+    log_message(INFO, "font", "%s / 8x16", CHITOS_FONT);
     log_message(INFO, "kernel", "Diagnostics ready");
     console_color(0x5de4be);
     kprintf("\r\nSystem halted.  No input expected.\r\n");

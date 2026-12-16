@@ -3,7 +3,14 @@
 include mk/toolchain.mk
 SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c kernel/lib/format.c \
            kernel/core/log.c kernel/core/console.c
-FONT := third_party/spleen/spleen.psf
+FONT ?= chitos
+ifeq ($(FONT),chitos)
+FONT_FILE := build/chitos.psf
+else ifeq ($(FONT),spleen)
+FONT_FILE := third_party/spleen/spleen.psf
+else
+$(error FONT must be chitos or spleen)
+endif
 LINKER := kernel/arch/x86_64/linker.ld
 LOADER := .tools/limine
 .PHONY: all iso run run-bios debug test test-host clean distclean compdb format-check check-elf FORCE
@@ -13,12 +20,17 @@ iso: build/chitos.iso
 build/id.h: FORCE
 	@mkdir -p build
 	@echo '#define CHITOS_BUILD_ID "$(BUILD_ID)"' > $@.new
+	@echo '#define CHITOS_FONT "$(FONT)"' >> $@.new
 	@cmp -s $@.new $@ || mv $@.new $@
 
 # Keep the normal, debugger and deliberately broken builds independent.
-build/font.o: kernel/core/font.S $(FONT) Makefile
+build/chitos.psf: fonts/chitos.hex tools/make-font
 	@mkdir -p build
-	$(CC) --target=x86_64-unknown-none-elf -g -DFONT_FILE='"$(FONT)"' -c $< -o $@
+	tools/make-font $@
+
+build/font.o: kernel/core/font.S $(FONT_FILE) Makefile build/id.h
+	@mkdir -p build
+	$(CC) --target=x86_64-unknown-none-elf -g -DFONT_FILE='"$(FONT_FILE)"' -c $< -o $@
 
 define variant
 $(1)/objects := $$(patsubst %.c,$(1)/%.o,$$(SOURCES))
