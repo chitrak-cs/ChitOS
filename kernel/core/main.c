@@ -1,4 +1,5 @@
 #include "console.h"
+#include "diag.h"
 #include "early.h"
 #include "log.h"
 #include <limine.h>
@@ -74,6 +75,7 @@ _Noreturn void kmain(void)
         halt();
     }
     log_register(console_write);
+    panic_init((uintptr_t)__builtin_frame_address(0) + 16);
     console_color(0x5de4be);
     kprintf("ChitOS    /    KERNEL DIAGNOSTICS\r\n\r\n");
     console_color(0xe4edfc);
@@ -89,6 +91,7 @@ _Noreturn void kmain(void)
     log_message(INFO, "font", "%s / 8x16", CHITOS_FONT);
     log_message(INFO, "kernel", "Diagnostics ready");
     console_color(0x5de4be);
+    ktest_select(executable_cmdline.response->cmdline);
     kprintf("\r\nSystem halted.  No input expected.\r\n");
     halt();
 }

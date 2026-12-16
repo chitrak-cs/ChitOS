@@ -66,3 +66,16 @@ __attribute__((noinline)) _Noreturn void halt(void)
                      : "memory");
     __builtin_unreachable();
 }
+
+// QEMU hw/misc/debugexit.c, isa-debug-exit. The harness assigns port 0xf4.
+// OUT uses EAX as the value, and does not alter IF or the stack.
+_Noreturn void test_exit(unsigned code)
+{
+    __asm__ volatile("outl %0, $0xf4" : : "a"(code) : "memory");
+    halt();
+}
+
+void disable_interrupts(void)
+{
+    __asm__ volatile("cli" : : : "memory");
+}

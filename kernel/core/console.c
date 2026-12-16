@@ -127,7 +127,8 @@ bool console_init(struct limine_framebuffer *fb, const uint8_t *font, size_t siz
             return false;
         used |= mask;
     }
-    screen.fb = *fb;
+    // Limine request revision 0 only promises fields through the masks.
+    memcpy(&screen.fb, fb, offsetof(struct limine_framebuffer, unused));
     screen.glyphs = font + header[2];
     screen.bytes = fb->bpp / 8;
     screen.scale = fb->width >= 1216 && fb->height >= 640 ? 2 : 1;

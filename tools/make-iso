@@ -9,6 +9,10 @@ cp LICENSE "$tree/licenses/ChitOS.txt"
 cp third_party/spleen/LICENSE "$tree/licenses/Spleen.txt"
 cp "$out/kernel.elf" "$tree/boot/"
 cp boot/limine.conf "$loader"/limine-{bios.sys,bios-cd.bin,uefi-cd.bin} "$tree/boot/limine/"
+if [[ -n ${2:-} ]]; then
+    [[ "$2" =~ ^[a-z_]+$ ]] || exit 2
+    sed -i "/cmdline:/s/$/ ktest=$2/" "$tree/boot/limine/limine.conf"
+fi
 cp "$loader"/BOOTX64.EFI "$tree/EFI/BOOT/"
 cp "$loader"/{LICENSE,3RDPARTY.md} "$tree/licenses/limine/"
 "${XORRISO:-xorriso}" -as mkisofs -quiet -R -r -J -b boot/limine/limine-bios-cd.bin \

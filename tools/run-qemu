@@ -58,12 +58,12 @@ def read_log(path):
     return path.read_text(errors="replace") if path.exists() else ""
 
 
-def stopped_at(monitor, address, deadline):
+def monitor_command(monitor, command, deadline):
     # QEMU HMP "info registers" exposes both architectural RIP and HLT state.
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(max(0.01, min(1, deadline - time.monotonic())))
         sock.connect(str(monitor))
-        sock.sendall(b"info registers\n")
+        sock.sendall(command.encode() + b"\n")
         data = b""
         while data.count(b"(qemu)") < 2:
             chunk = sock.recv(16384)
@@ -72,7 +72,41 @@ def stopped_at(monitor, address, deadline):
             data += chunk
             if time.monotonic() >= deadline:
                 raise TimeoutError
+    return data
+
+
+def stopped_at(monitor, address, deadline):
+    data = monitor_command(monitor, "info registers", deadline)
     return (b"RIP=" + address) in data and b"HLT=1" in data
+
+
+def verify_display(folder, monitor, deadline, text):
+    # Compare the guest screenshot against individual foreground/background
+    # pixels from the selected PSF2, independently of serial output.
+    frame = folder / "screen.ppm"
+    monitor_command(monitor, f"screendump {frame}", deadline)
+    with frame.open("rb") as f:
+        if f.readline().strip() != b"P6":
+            return False
+        width, height = map(int, f.readline().split())
+        if f.readline().strip() != b"255":
+            return False
+        pixels = f.read()
+    scale = 2 if width >= 1216 and height >= 640 else 1
+    name = Path("build/id.h").read_text().split('"')[3]
+    font = Path("build/chitos.psf" if name == "chitos" else "third_party/spleen/spleen.psf")
+    glyphs = font.read_bytes()[32:]
+    for row, line in ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (5, text)):
+        for col, c in enumerate(line):
+            for y in range(16):
+                bits = glyphs[16 * ord(c) + y]
+                pos = (((row + 1) * 16 + y) * width + (col + 2) * 8) * scale * 3
+                for x in range(8):
+                    start = pos + x * scale * 3
+                    color = "5de4be" if bits & (0x80 >> x) else "0e1726"
+                    if pixels[start:start+3] != bytes.fromhex(color):
+                        return False
+    return True
 
 
 def classify(folder, child, elf, firmware, deadline):
@@ -103,6 +137,9 @@ def classify(folder, child, elf, firmware, deadline):
         if halted:
             (folder / "halt.txt").write_text("RIP=" + address.decode() + " HLT=1\n")
             if serial.count(MARKER) == 1 and re.search(banner, serial):
+                if folder.name in ("bios-max-1", "uefi-max-1"):
+                    if not verify_display(folder, monitor, deadline, MARKER):
+                        return "FAIL"
                 return "PASS"
             return "FAIL"
         time.sleep(0.1)
@@ -128,6 +165,33 @@ def debugger(folder, child, elf, deadline):
     return "FAIL"
 
 
+def classify_ktest(folder, child, name, deadline):
+    status = child.wait(timeout=max(0.01, deadline - time.monotonic()))
+    output = read_log(folder / "serial.log")
+    (folder / "exit.txt").write_text(str(status) + "\n")
+    if status == 0:
+        return "RESET"
+    if status not in (33, 35):
+        return "QEMU-ERROR"
+    if output.count(MARKER) != 1 or "CHITOS-FAIL" in output:
+        return "FAIL"
+    if name == "console_selftest":
+        ok = (status == 33 and "CHITOS-PANIC" not in output and
+              f"KTEST {name} PASS\nKTEST-SUMMARY passed=1 failed=0\n" in output)
+        return "PASS" if ok else "FAIL"
+    reason = {"panic_selftest": "intentional panic_selftest",
+              "ubsan_selftest": "UBSan: add_overflow"}[name]
+    expected = (status == 35 and output.count("CHITOS-PANIC") == 1 and
+                "CHITOS-PANIC " + reason in output and "RFLAGS=" in output and
+                "Backtrace:" in output and
+                re.search(rf"  #\d+ 0x[0-9a-f]+ {name}\+0x[0-9a-f]+", output) and
+                f"KTEST {name} FAIL panic\nKTEST-SUMMARY passed=0 failed=1\n" in output)
+    if expected:
+        print(f"  Expected panic verified: {reason}", flush=True)
+        return "PASS"
+    return "PANIC" if "CHITOS-PANIC" in output else "FAIL"
+
+
 def test_case(root, label, firmware, cpu, variant, timeout):
     folder = root / label
     folder.mkdir(mode=0o700)
@@ -144,8 +208,12 @@ def test_case(root, label, firmware, cpu, variant, timeout):
         (folder / "sha256.txt").write_text("".join(
             f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p}\n" for p in (elf, image)))
         with guest(args, folder) as child:
-            result = (debugger(folder, child, elf, deadline) if label == "gdb"
-                      else classify(folder, child, elf, firmware, deadline))
+            if label == "gdb":
+                result = debugger(folder, child, elf, deadline)
+            elif variant.startswith("ktest/"):
+                result = classify_ktest(folder, child, label, deadline)
+            else:
+                result = classify(folder, child, elf, firmware, deadline)
     except (TimeoutError, sp.TimeoutExpired):
         result = "TIMEOUT"
     except (OSError, sp.CalledProcessError) as error:
@@ -172,6 +240,9 @@ def suite(mode, timeout):
     cases = [(f"{fw.lower()}-{cpu}-{i}", fw, cpu, "") for cpu in ("max", "qemu64")
              for fw in ("UEFI", "BIOS") for i in (1, 2)]
     cases.append(("gdb", "UEFI", "max", ""))
+    if mode == "ktest":
+        cases = [(name, "BIOS", "max", "ktest/" + name)
+                 for name in ("console_selftest", "panic_selftest", "ubsan_selftest")]
     if mode in ("negative", "broken"):
         cases = [("broken-entry", "BIOS", "max", "broken")]
     results = [test_case(root, *case, timeout) for case in cases]
@@ -207,14 +278,14 @@ def interactive(mode, bios, headless):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["test", "negative", "broken", "debug", "run"])
+    parser.add_argument("mode", choices=["test", "negative", "broken", "debug", "run", "ktest"])
     parser.add_argument("--bios", action="store_true")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--timeout", type=int, default=20)
     options = parser.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
-        if options.mode in ("test", "negative", "broken"):
+        if options.mode in ("test", "negative", "broken", "ktest"):
             sys.exit(suite(options.mode, options.timeout))
         sys.exit(interactive(options.mode, options.bios, options.headless))
     except KeyboardInterrupt:

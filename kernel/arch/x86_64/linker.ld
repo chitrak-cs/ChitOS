@@ -16,6 +16,13 @@ SECTIONS {
     .rodata ALIGN(4096) : {
         __rodata_start = .;
         *(.rodata .rodata.*)
+        . = ALIGN(8);
+        __ktest_start = .;
+        KEEP(*(.ktest))
+        __ktest_end = .;
+        __ksym_start = .;
+        KEEP(*(.ksym))
+        __ksym_end = .;
         __rodata_end = .;
     } :rodata
     .limine_requests ALIGN(4096) : {
