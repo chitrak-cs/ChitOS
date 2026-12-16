@@ -4,7 +4,7 @@ include mk/toolchain.mk
 SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c kernel/lib/format.c \
            kernel/core/log.c kernel/core/console.c kernel/arch/x86_64/snapshot.c \
            kernel/core/ktest.c kernel/core/panic.c kernel/core/ubsan.c kernel/arch/x86_64/cpu.c \
-           kernel/arch/x86_64/tables.c kernel/arch/x86_64/exceptions.c
+           kernel/arch/x86_64/tables.c kernel/arch/x86_64/exceptions.c kernel/arch/x86_64/fault_tests.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -58,7 +58,8 @@ $(eval $(call variant,build,-O2))
 $(eval $(call variant,build/debug,-Og -DCHITOS_UBSAN -fsanitize=undefined -fsanitize-minimal-runtime -fno-sanitize-recover=all))
 $(eval $(call variant,build/broken,-O2 -DCHITOS_BROKEN_ENTRY))
 
-KTESTS := console_selftest panic_selftest ubsan_selftest
+KTESTS := console_selftest panic_selftest ubsan_selftest tables_selftest bp_selftest \
+          ud_selftest de_selftest pf_selftest gp_selftest selector_selftest
 build/ktest/ubsan_selftest/kernel.elf: build/debug/kernel.elf
 	@mkdir -p $(@D)
 	cp $< $@

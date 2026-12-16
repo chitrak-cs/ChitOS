@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Verify M1 ELF layout and the freestanding runtime using LLVM tools."""
+"""Verify kernel layout, vector stubs and the freestanding runtime using LLVM tools."""
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 
@@ -43,3 +44,31 @@ for name in ('memcpy', 'memmove', 'memset', 'memcmp'):
     check(f'<{name}>:' in body and not re.search(r'\bcallq?\b|\bjmpq?\s+\S+ <' + name + '>', body),
           name + ' missing or calls back into runtime')
 print('PASS  ELF64, entry, RX/R/RW, requests, symbols and runtime disassembly')
+
+# Verify the actual linked entry points, including vectors we cannot safely
+# provoke. PUSH imm8 sign-extends, so vectors 128-255 must use PUSH imm32.
+image = elf.read_bytes()
+
+
+def file_offset(segment, va, size):
+    offset, base, length = (int(loads[segment][i], 0) for i in (1, 2, 4))
+    check(base <= va <= base + length - size, f'address {va:#x} outside load {segment}')
+    return offset + va - base
+
+
+entries = struct.unpack_from('<256Q', image, file_offset(1, symbols['vector_entries'], 256 * 8))
+errors = {8, 10, 11, 12, 13, 14, 17, 21, 29, 30}
+for vector, entry in enumerate(entries):
+    end = entries[vector + 1] if vector < 255 else symbols['interrupt_common']
+    check(0 < end - entry <= 12, f'vector {vector} size')
+    start = file_offset(0, entry, end - entry)
+    stub = image[start:start + end - entry]
+    pushes = b'' if vector in errors else bytes([0x6a, 0])
+    pushes += bytes([0x6a, vector]) if vector < 128 else struct.pack('<BI', 0x68, vector)
+    check(stub.startswith(pushes), f'vector {vector} error slot or number')
+    branch = stub[len(pushes):]
+    check((len(branch), branch[:1]) in ((2, bytes([0xeb])), (5, bytes([0xe9]))),
+          f'vector {vector} branch')
+    target = end + int.from_bytes(branch[1:], 'little', signed=True)
+    check(target == symbols['interrupt_common'], f'vector {vector} target')
+print('PASS  256 vector entries, hardware error slots and common dispatcher target')

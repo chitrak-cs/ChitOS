@@ -74,3 +74,45 @@ void interrupt_init(void)
     load_tables(&gdtr, &idtr);
     log_message(INFO, "tables", "GDT + TSS / IDT=256 IST=3 IF=0");
 }
+
+// SGDT/SIDT/STR read the live processor state, not just our intended layout.
+static unsigned ist_seen;
+static void check_ist(const struct interrupt_frame *f)
+{
+    KASSERT(f->vector == 2 || f->vector == 18);
+    unsigned slot = f->vector == 2 ? 1 : 2;
+    uintptr_t low = (uintptr_t)stacks[slot], high = low + sizeof(stacks[slot]);
+    KASSERT((uintptr_t)f >= low && (uintptr_t)f <= high - sizeof(*f));
+    KASSERT(f->rsp < low || f->rsp >= high);
+    KASSERT(f->error == 0 && !(f->rflags & (1u << 9)));
+    ist_seen |= 1u << slot;
+}
+
+KTEST(tables_selftest, "x86", false)
+{
+    struct table_ptr gdtr, idtr;
+    uint16_t task, cs, ds, ss;
+    __asm__ volatile("sgdt %0; sidt %1; str %2; mov %%cs,%3; mov %%ds,%4; mov %%ss,%5"
+                     : "=m"(gdtr), "=m"(idtr), "=r"(task), "=r"(cs), "=r"(ds), "=r"(ss));
+    KASSERT(gdtr.base == (uintptr_t)gdt && gdtr.limit == sizeof(gdt) - 1);
+    KASSERT(idtr.base == (uintptr_t)idt && idtr.limit == sizeof(idt) - 1);
+    KASSERT(task == TSS_SEL && cs == KERNEL_CS && ds == KERNEL_DS && ss == KERNEL_DS);
+    for (unsigned i = 0; i < VECTOR_COUNT; i++) {
+        const struct gate *gate = &idt[i];
+        uintptr_t target =
+            gate->low | ((uintptr_t)gate->middle << 16) | ((uintptr_t)gate->high << 32);
+        KASSERT(target == vector_entries[i] && gate->selector == KERNEL_CS);
+        KASSERT(gate->attributes == 0x8e && !gate->reserved && gate->ist == ist_index(i));
+        if (i)
+            KASSERT(target != vector_entries[i - 1]);
+    }
+    KASSERT(idt[8].ist == 1 && tss.ist[0] == (uintptr_t)stacks[0] + sizeof(stacks[0]));
+    interrupt_set_handler(2, check_ist);
+    interrupt_set_handler(18, check_ist);
+    // Synthetic entries only. Neither vector takes a hardware error code.
+    __asm__ volatile("int $2; int $18" : : : "memory", "cc");
+    interrupt_set_handler(2, NULL);
+    interrupt_set_handler(18, NULL);
+    KASSERT(ist_seen == 6);
+    kprintf("Verified GDTR IDTR TR selectors, 256 gates and IST2/IST3 returns\r\n");
+}

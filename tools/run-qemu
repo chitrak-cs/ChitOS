@@ -21,6 +21,7 @@ os.chdir(Path(__file__).resolve().parent.parent)
 QEMU = os.environ.get("QEMU", "qemu-system-x86_64")
 GDB = os.environ.get("GDB", "gdb")
 NM = os.environ.get("NM", "llvm-nm-18")
+ADDR2LINE = os.environ.get("ADDR2LINE", "llvm-addr2line-18")
 OVMF = Path(os.environ.get("OVMF_DIR", "/usr/share/OVMF"))
 MARKER = "CHITOS-M1-BOOT-OK"
 
@@ -136,7 +137,10 @@ def classify(folder, child, elf, firmware, deadline):
             return "FAIL"
         if halted:
             (folder / "halt.txt").write_text("RIP=" + address.decode() + " HLT=1\n")
-            if serial.count(MARKER) == 1 and re.search(banner, serial):
+            if (serial.count(MARKER) == 1 and re.search(banner, serial) and
+                    "GDT + TSS / IDT=256 IST=3 IF=0" in serial and
+                    re.search(r"\w{12} family=\d+ model=\d+ stepping=\d+", serial) and
+                    "Diagnostics ready" in serial):
                 if folder.name in ("bios-max-1", "uefi-max-1"):
                     if not verify_display(folder, monitor, deadline, MARKER):
                         return "FAIL"
@@ -165,7 +169,47 @@ def debugger(folder, child, elf, deadline):
     return "FAIL"
 
 
-def classify_ktest(folder, child, name, deadline):
+# Exception type, CPU vector, error code and independently expected details.
+FAULTS = {
+    "ud_selftest": ("#UD", 6, 0, ""),
+    "de_selftest": ("#DE", 0, 0, "RAX=1 "),
+    "pf_selftest": ("#PF", 14, 0, "CR2=0x1000 present=0 write=0 user=0 reserved=0 fetch=0 pk=0"),
+    "gp_selftest": ("#GP", 13, 0, "selector=none"),
+    "selector_selftest": ("#GP", 13, 0x38, "selector table=GDT index=7 external=0"),
+}
+RETURNS = {
+    "console_selftest": "",
+    "tables_selftest": "Verified GDTR IDTR TR selectors, 256 gates and IST2/IST3 returns",
+    "bp_selftest": "#BP resumed after IRETQ with flags and registers intact",
+}
+PANICS = {"panic_selftest": "intentional panic_selftest", "ubsan_selftest": "UBSan: add_overflow"}
+
+
+def resolved_pc(folder, elf, name, output):
+    match = re.search(rf"RIP=(0x[0-9a-f]+) ({name}\+0x[0-9a-f]+)\n", output)
+    if not match:
+        return False
+    pc, symbol = match.groups()
+    decoded = sp.check_output([ADDR2LINE, "-f", "-e", elf, pc], text=True, timeout=3)
+    (folder / "fault-location.txt").write_text(decoded)
+    return (decoded.startswith(name + "\n") and "fault_tests.c:" in decoded and
+            (name == "bp_selftest" or f"Backtrace:\n  #0 {pc} {symbol}\n  #1 " in output))
+
+
+def verify_fault(folder, elf, name, output):
+    kind, vector, code, detail = FAULTS[name]
+    if f"CHITOS-PANIC {kind} vector={vector} error={code:#x}\n" not in output or detail not in output:
+        return False
+    registers = ("RAX RBX RCX RDX RSI RDI RSP RBP R8 R9 R10 R11 R12 R13 R14 R15 "
+                 "CS SS RFLAGS CR0 CR3 CR4").split()
+    if not all(re.search(rf"\b{reg}=[0-9a-f]+\b", output) for reg in registers):
+        return False
+    if "CS=8 SS=10 " not in output or int(re.search(r"RFLAGS=([0-9a-f]+)", output)[1], 16) & 512:
+        return False
+    return resolved_pc(folder, elf, name, output)
+
+
+def classify_ktest(folder, child, elf, name, firmware, deadline):
     status = child.wait(timeout=max(0.01, deadline - time.monotonic()))
     output = read_log(folder / "serial.log")
     (folder / "exit.txt").write_text(str(status) + "\n")
@@ -173,21 +217,26 @@ def classify_ktest(folder, child, name, deadline):
         return "RESET"
     if status not in (33, 35):
         return "QEMU-ERROR"
-    if output.count(MARKER) != 1 or "CHITOS-FAIL" in output:
+    if (output.count(MARKER) != 1 or "CHITOS-FAIL" in output or
+            f"firmware={firmware} " not in output or f"running {name}\n" not in output):
         return "FAIL"
-    if name == "console_selftest":
-        ok = (status == 33 and "CHITOS-PANIC" not in output and
+    if name in RETURNS:
+        ok = (status == 33 and "CHITOS-PANIC" not in output and RETURNS[name] in output and
               f"KTEST {name} PASS\nKTEST-SUMMARY passed=1 failed=0\n" in output)
+        if name == "bp_selftest":
+            ok = (ok and "#BP vector=3 error=0x0 RIP=" in output and
+                  resolved_pc(folder, elf, name, output))
         return "PASS" if ok else "FAIL"
-    reason = {"panic_selftest": "intentional panic_selftest",
-              "ubsan_selftest": "UBSan: add_overflow"}[name]
-    expected = (status == 35 and output.count("CHITOS-PANIC") == 1 and
-                "CHITOS-PANIC " + reason in output and "RFLAGS=" in output and
+    expected = (status == 35 and output.count("CHITOS-PANIC") == 1 and "RFLAGS=" in output and
                 "Backtrace:" in output and
                 re.search(rf"  #\d+ 0x[0-9a-f]+ {name}\+0x[0-9a-f]+", output) and
                 f"KTEST {name} FAIL panic\nKTEST-SUMMARY passed=0 failed=1\n" in output)
+    if name in FAULTS:
+        expected = expected and verify_fault(folder, elf, name, output)
+    else:
+        expected = expected and "CHITOS-PANIC " + PANICS[name] in output
     if expected:
-        print(f"  Expected panic verified: {reason}", flush=True)
+        print(f"  Expected panic verified: {name}", flush=True)
         return "PASS"
     return "PANIC" if "CHITOS-PANIC" in output else "FAIL"
 
@@ -211,7 +260,7 @@ def test_case(root, label, firmware, cpu, variant, timeout):
             if label == "gdb":
                 result = debugger(folder, child, elf, deadline)
             elif variant.startswith("ktest/"):
-                result = classify_ktest(folder, child, label, deadline)
+                result = classify_ktest(folder, child, elf, Path(variant).name, firmware, deadline)
             else:
                 result = classify(folder, child, elf, firmware, deadline)
     except (TimeoutError, sp.TimeoutExpired):
@@ -241,8 +290,9 @@ def suite(mode, timeout):
              for fw in ("UEFI", "BIOS") for i in (1, 2)]
     cases.append(("gdb", "UEFI", "max", ""))
     if mode == "ktest":
-        cases = [(name, "BIOS", "max", "ktest/" + name)
-                 for name in ("console_selftest", "panic_selftest", "ubsan_selftest")]
+        cases = [(f"{name}-{fw.lower()}-{cpu}", fw, cpu, "ktest/" + name)
+                 for fw in ("BIOS", "UEFI") for cpu in ("max", "qemu64")
+                 for name in (*RETURNS, *FAULTS, *PANICS)]
     if mode in ("negative", "broken"):
         cases = [("broken-entry", "BIOS", "max", "broken")]
     results = [test_case(root, *case, timeout) for case in cases]
