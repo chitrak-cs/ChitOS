@@ -3,7 +3,7 @@
 include mk/toolchain.mk
 SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c kernel/lib/format.c \
            kernel/core/log.c kernel/core/console.c kernel/arch/x86_64/snapshot.c \
-           kernel/core/ktest.c kernel/core/panic.c kernel/core/ubsan.c
+           kernel/core/ktest.c kernel/core/panic.c kernel/core/ubsan.c kernel/arch/x86_64/cpu.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -73,7 +73,7 @@ compdb: $(build/objects)
 	@python3 -c 'import json,sys; print(json.dumps([json.loads(open(f).read().strip().rstrip(",")) for f in sys.argv[1:]],indent=2))' $(addsuffix .json,$^) > build/compile_commands.json
 	@ln -sfn build/compile_commands.json compile_commands.json
 format-check:
-	$(FORMAT) --dry-run --Werror $(SOURCES) kernel/include/*.h tests/host/*.c
+	$(FORMAT) --dry-run --Werror $(SOURCES) kernel/include/*.h kernel/arch/x86_64/*.h tests/host/*.c
 run: iso
 	tools/run-qemu run
 run-bios: iso

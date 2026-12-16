@@ -15,5 +15,5 @@ CFLAGS := --target=x86_64-unknown-none-elf -std=gnu17 -ffreestanding -fno-builti
           -mgeneral-regs-only -fno-omit-frame-pointer -fno-optimize-sibling-calls \
           -fno-asynchronous-unwind-tables -fno-unwind-tables -g -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
           -Wmissing-prototypes -Wpointer-arith -Wcast-align -Wimplicit-fallthrough -Wvla -Wframe-larger-than=1024 \
-          -Ikernel/include -Ithird_party
+          -Ikernel/include -Ikernel/arch/x86_64 -Ithird_party
 LDFLAGS := -nostdlib -static -no-pie -z max-page-size=4096 --no-undefined
