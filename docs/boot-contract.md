@@ -19,3 +19,20 @@ Validate response pointers before access. Report firmware, loader name and versi
 - [Limine CONFIG](https://github.com/Limine-Bootloader/Limine/blob/v12.11.3/CONFIG.md) defines timeout, Limine entries and boot paths. [USAGE](https://github.com/Limine-Bootloader/Limine/blob/v12.11.3/USAGE.md) specifies both El Torito images and BIOS installation.
 - The UART follows the [PC16550D data sheet](https://www.ti.com/lit/ds/symlink/pc16550d.pdf), register set, divisor latch, FIFO control, line control and line status descriptions. COM1 uses the QEMU PC base 0x3f8. The line-status poll is bounded before clocks exist.
 - [QEMU invocation](https://www.qemu.org/docs/master/system/invocation.html) covers serial, debugcon, monitor, pflash and paused startup. [GDB usage](https://www.qemu.org/docs/master/system/gdb.html) covers remote hardware breakpoints. The harness checks the HMP register dump for HLT and the post-HLT RIP. A silent halt has a different result from a guest that never reaches the halt instruction.
+
+## Physical memory ownership at M4
+
+After installing the CPU tables, the bootstrap CPU runs [memory_init](../kernel/core/boot.c) with interrupts disabled. The pinned protocol's **Memory Map Feature** guarantees sorted entries and aligned, exclusive usable and bootloader-reclaimable ranges. ChitOS copies every entry by value into kernel BSS. It rejects a missing, empty, oversized, unsorted, wrapping or contradictory handoff before placing any allocator metadata. Overlap between ordinary reserved entries is legal. Their reported byte totals sum each type's entries and cannot be added together to infer installed RAM.
+
+The kernel keeps the HHDM offset, the executable's physical base, the physical addresses of the active framebuffer and optional RSDP, module locations, lengths, paths and arguments, and CPU identifiers. The console owns a copy of the active mode fields. The original RSDP table stays in firmware memory for validation in M7. M4 supports up to 1,024 map entries, 256 CPU records and 32 modules with paths and arguments of at most 255 bytes each. Oversized inputs stop boot instead of silently dropping reservations or truncating strings.
+
+The [address helpers](../kernel/mm/bootmem.c) translate individual addresses only within the mapped types listed above. They check the copied map in both directions. A direct-map address gives no permission to allocate or modify the underlying page. Callers must establish coverage of the entire range before using a multi-byte object.
+
+### Boot data retired
+
+This is a future, one-way ownership transition. M4 never releases loader memory. All of these conditions must hold before a future allocator may admit even one bootloader-reclaimable frame.
+
+1. All consumers have copied or finished using response fields and strings, including the boot command line. No saved pointer can lead back to a response. The kernel has kept its own framebuffer description, RSDP location, module records and CPU topology.
+2. Every active CPU has switched to kernel-owned stacks, descriptor tables and page tables. The bootstrap stack and CR3 still belong to Limine in M4. M5 begins replacing them.
+3. Every secondary CPU has finished using the Limine trampoline, startup stack and MP mailbox. Copying the CPU IDs cannot replace the live mailbox needed to start an AP in M12.
+4. After synchronizing the CPUs and dropping all remaining loader references, the kernel can explicitly admit eligible loader pages exactly once, preserving the low 1 MiB reservation. ACPI memory, module payloads, the kernel, framebuffer and allocator metadata retain separate lifetimes.

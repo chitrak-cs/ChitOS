@@ -47,3 +47,9 @@ Limine loads the ELF on either firmware, maps the three segments and transfers t
 ## CPU exception handling · 16 December 2026
 
 M3 replaces the loader's GDT with bootstrap-CPU code, data and TSS descriptors, loads the task register and installs 256 interrupt gates. The kernel uses one shared frame layout for returning traps and fatal exceptions. Separate 16 KiB stacks protect double fault, NMI and machine check from a damaged regular stack. Maskable interrupts remain disabled until the controller and acknowledgement paths exist. See the [vector map, frame offsets and sources](docs/interrupts.md).
+
+## Physical memory · 16 December 2026
+
+M4 uses a [compact bitmap](kernel/mm/pmm.c) over 4 KiB frames in Limine usable ranges above the first MiB. The bitmap occupies whole pages at the start of the first sufficiently large usable span. Physical holes consume no bits. Only the bootstrap CPU may use the pool, with interrupts disabled. There is no allocator lock yet. Revisit synchronization before concurrent allocation.
+
+The [frame API](kernel/include/pmm.h) takes byte alignments and frame counts, returns 0 or a negative errno, and writes the physical result only on success. An allocation owns exactly the returned run until a matching free. The [boot contract](docs/boot-contract.md#boot-data-retired) specifies when loader pages can change ownership. A buddy allocator behind the same API is planned by M15. See the [M4 notes](docs/notes/M4.md) for the bitmap and tests.

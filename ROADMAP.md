@@ -1,6 +1,6 @@
 # ChitOS roadmap
 
-**M0–M3 passed on 16 December 2026.** M4 is next, covering physical memory ownership and allocation. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
+**M0–M4 passed on 16 December 2026.** M5 is next, covering kernel-owned page tables, virtual memory permissions and stack guards. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
 
 The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md) for reproduction steps.
 
@@ -92,3 +92,24 @@ The console is ASCII-only. Panic registers represent the diagnostic routine's li
 **Regression and controls.** Run `20261216T052939Z-f23x825x` passed eight normal boots and the GDB check. The first max-CPU guest on each firmware passed framebuffer verification. Run `20261216T052953Z-uwasu6j1` correctly classified the deliberately broken entry as FAIL. Host sanitizer tests, formatting, ELF permissions, the runtime and all 256 linked stub encodings passed. In a separate check, seven altered page-fault transcripts were rejected. All seven new cases also passed in a BIOS max debug build. The alternate Spleen font passed UEFI normal and BIOS debug display checks.
 
 **Limits.** Single-CPU TCG guests only. The emergency-stack probes exercised gate transitions, without a physical NMI or machine check. The double-fault gate and stack were inspected. The stack-overflow double-fault test needs M5 guard pages. External interrupt delivery remains disabled until M8.
+
+## M4 evidence · 16 December 2026
+
+**Revision and command.** A clean local clone of `eb8a72c` installed tools from checksum-verified cached archives and ran `make -j6 test compdb` in 100.57 seconds. ISO SHA-256 was `5686df839c4734fb2280fcb69534731958a193fb5e44815b6620d5fcdba4f930`. See the [boot capture](docs/boot-m4.png), [ownership contract](docs/boot-contract.md#physical-memory-ownership-at-m4), [M4 notes](docs/notes/M4.md) and [reproduction steps](CONTRIBUTING.md#physical-memory-checks). The M1 banner and marker remain early checkpoints. The memory and frames lines show M4 initialization.
+
+**Exhaustion.** Run `20261216T053821Z-2nr12co7` passed 52/52 kernel cases in q35 TCG guests with one CPU and 512 MiB. Each single-frame allocation matched the next eligible page of the copied map. The allocator excluded low memory, the eight bitmap pages and every non-usable range. Each guest returned −12 at exhaustion, restored its full capacity and successfully allocated again.
+
+| Firmware | CPU | Frames allocated | Frames restored |
+| --- | --- | ---: | ---: |
+| SeaBIOS | max | 130,559 | 130,559 |
+| SeaBIOS | qemu64 | 130,556 | 130,556 |
+| OVMF | max | 120,111 | 120,111 |
+| OVMF | qemu64 | 119,086 | 119,086 |
+
+**Other guest checks.** All four profiles reused a 2 MiB-aligned run of seven frames and verified every zeroed byte. Debug builds caught a second free at the repeated address with a trace through `free_frames`. The prior diagnostics and exception cases passed, including 24 independent ELF source lookups. Run `20261216T053944Z-e68q9y8u` passed eight normal boots, two framebuffer checks and the GDB breakpoint. Run `20261216T053959Z-5mos_n2d` detected the silent broken entry as intended.
+
+**Host checks.** ASan and UBSan passed map validation, HHDM checks, sparse ranges, invalid frees and 20,000 allocation-model operations with seed `0xc41704`, along with the previous formatter and console tests. Formatting, ELF layout, runtime and 256 linked stubs passed. Eight deliberate transcript changes across each of four exhaustion logs were all rejected, covering missing or misnumbered entries, changed totals, bitmap placement and size, loader ownership and both frame counts.
+
+**Additional coverage.** Run `m4-extra-7b7wjw8j` passed 34/34 supplementary cases. BIOS max exhausted and restored 15,878 frames at 64 MiB and 1,310,134 at 5 GiB. Both sizes passed aligned reuse. Four-vCPU guests passed four normal boots and two allocator cases on the bootstrap CPU. Two UBSan allocator cases, two boots with a test module containing the project licence, and 20 consecutive BIOS max exhaustion runs also passed. The system OVMF images retained their checksums.
+
+**Limits.** The allocator remains single-CPU. The APs stayed parked during four-vCPU tests. Loader pages remain reserved until all live boot dependencies retire. Buddy allocation is due by M15. No physical hardware was tested.

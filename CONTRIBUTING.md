@@ -48,7 +48,7 @@ make test
 The normal build produces `build/kernel.elf`, `build/kernel.map`, `build/chitos.iso` and `build/compile_commands.json`. The compilation database is linked at the root for clangd. `make clean` removes build outputs including logs. `make distclean` also removes local tools and cached downloads. Re-run setup after distclean.
 
 - `make run` boots UEFI. `make run-bios` uses SeaBIOS. Read the banner in the launching terminal and the graphical guest window. Normal boot halts after the diagnostics. Close the VM or press Ctrl+C. Without a display, use `tools/run-qemu run --headless` after building the ISO.
-- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log and framebuffer checks with ASan and UBSan.
+- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log, framebuffer and physical allocator checks with ASan and UBSan.
 - `make test` runs both static checks and then boots twice for every firmware and CPU pairing under TCG. Each attempt gets a fresh folder in `build/test-logs/`. A passing serial log contains the matching build ID, firmware, loader, memory and framebuffer fields, then exactly one complete `CHITOS-M1-BOOT-OK` line. The monitor must report the kernel stopped at its halt label. The deadline is 20 seconds per guest.
 - To reproduce the negative control directly, run `make build/broken/chitos.iso` then `tools/run-qemu broken`. Expect FAIL and exit 1. The `negative` mode used by the suite passes only for that specific silent halt. A timeout, panic, early reset or QEMU error cannot satisfy it.
 
@@ -58,7 +58,7 @@ The default font is [ChitOS](fonts/chitos.hex), drawn as six columns of pixels p
 
 Run `make FONT=spleen iso` to use the [Spleen starter font](third_party/spleen/README.md) or `make FONT=chitos iso` to switch back. Pass the same setting to `make run` or `make test` for that build. The first max-CPU test in each firmware profile captures a QEMU screenshot and checks the title and boot marker against the selected font.
 
-Run `make ktest` for the ten kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. The full `make test` includes this 40-guest matrix, eight normal boots, GDB, the negative control, sanitizer-backed host tests and static image checks.
+Run `make ktest` for the thirteen kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. The full `make test` includes this 52-guest matrix, eight normal boots, GDB, the negative control, sanitizer-backed host tests and static image checks.
 
 Each case has its own `build/ktest/NAME/chitos.iso` with a `ktest=NAME` argument. To inspect one from the terminal after building it, run the following BIOS example.
 
@@ -74,6 +74,20 @@ A successful returning test exits QEMU with status 33. The page fault above deli
 The [interrupt contract](docs/interrupts.md) describes the vector map and stack layout. `make check-elf` checks every linked vector stub, including the hardware error-code convention and the branch to the common entry.
 
 The debug kernel uses Clang's minimal non-recovering UBSan runtime hooks. The two-pass link generates the symbol table with `tools/symbols`. For an unsymbolized address, use `llvm-addr2line-18 -f -e build/kernel.elf ADDRESS` with the matching ELF. Use `build/debug/kernel.elf` for the overflow test.
+
+## Physical memory checks
+
+The serial log includes each copied range, byte totals by Limine type, bitmap location and capacity in 4 KiB frames. The harness recomputes the expected pool size from the ranges for normal and kernel-test boots. Only the summary appears on the framebuffer.
+
+Run `make test-host` for sanitized map validation, address round trips, sparse-memory cases and 20,000 allocator operations with a fixed seed. Run `make ktest` for the guest checks. To inspect an individual case, substitute one of these names for `pf_selftest` in both commands above.
+
+| Case | Required result |
+| --- | --- |
+| `pmm_exhaust` | The next allocation returns −12, the restored count matches the initial capacity, and QEMU exits with 33 |
+| `pmm_runs` | Seven frames aligned to 2 MiB are reused with all 28,672 bytes zeroed. QEMU exits with 33 |
+| `pmm_double_free` | Debug build panics at the repeated physical address with a trace through `free_frames`. QEMU exits with 35 |
+
+The [M4 notes](docs/notes/M4.md) cover the API and the [handoff contract](docs/boot-contract.md) records active reservations. For extra BIOS coverage, change `-m 512M` to `-m 64M` or `-m 5G` in the standalone exhaustion test. The latter exercises frames above 4 GiB.
 
 ## Source debugging
 
