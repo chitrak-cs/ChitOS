@@ -1,0 +1,6 @@
+# Release assets and the protocol revision from the release's bootstrap script.
+VERSION=12.11.3
+ASSET_ID=806315196
+ARCHIVE_SHA256=db529e27919dfac716e59992fedc7930271debc86eb584461ebea59c6ad07b7b
+PROTOCOL=877c2d4c50e170575f8b8e7fbf7b8fa89b1dc157
+HEADER_SHA256=bd2fa78d45353725952d7f9bd1fec17e3e19e4721af95f961d4d6b9285a1ffeb

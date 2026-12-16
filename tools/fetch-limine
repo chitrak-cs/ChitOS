@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source third_party/limine.version
+mkdir -p .tools/cache
+stage=$(mktemp -d .tools/limine.XXXXXXXX)
+trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$stage"' EXIT
+archive=".tools/cache/limine-$VERSION.tar.xz"
+verify() {
+    printf '%s  %s\n' "$1" "$2" | sha256sum --check -
+}
+download() {
+    curl -4 --proto '=https' --proto-redir '=https' --fail --silent --show-error \
+        --location --connect-timeout 12 --max-time 90 --retry 1 "$@"
+}
+if [[ ! -f $archive ]]; then
+    download -H 'Accept: application/octet-stream' \
+        "https://api.github.com/repos/Limine-Bootloader/Limine/releases/assets/$ASSET_ID" \
+        -o "$stage/download" || download \
+        "https://github.com/Limine-Bootloader/Limine/releases/download/v$VERSION/limine-binary.tar.xz" \
+        -o "$stage/download"
+    verify "$ARCHIVE_SHA256" "$stage/download"
+    mv "$stage/download" "$archive"
+fi
+verify "$ARCHIVE_SHA256" "$archive"
+tar -xJf "$archive" -C "$stage" --no-same-owner
+loader="$stage/limine-binary"
+if [[ -f third_party/limine.h ]]; then
+    cp third_party/limine.h "$loader/limine.h"
+else
+    download "https://raw.githubusercontent.com/Limine-Bootloader/limine-protocol/$PROTOCOL/include/limine.h" \
+        -o "$loader/limine.h"
+fi
+verify "$HEADER_SHA256" "$loader/limine.h"
+make -C "$loader" CC="${HOST_CC:-clang-18}"
+"$loader/limine" --version
+mkdir -p .tools/limine
+for file in limine limine.h LICENSE 3RDPARTY.md limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin BOOTX64.EFI; do
+    cp "$loader/$file" .tools/limine/
+done
+cp third_party/limine.version .tools/limine/version

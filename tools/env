@@ -1,0 +1,4 @@
+# Source this file from Bash to activate the ChitOS tools in this shell.
+chitos_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+export PATH="$chitos_root/.tools/bin:$chitos_root/.tools/limine:/usr/lib/llvm-18/bin:$PATH"
+unset chitos_root

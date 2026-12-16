@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+if revision=$(git rev-parse --short HEAD 2>/dev/null); then
+    [[ -z $(git status --porcelain) ]] || revision="$revision-dirty"
+    echo "$revision"
+else
+    # Reproducible source identity before the first commit or in an export.
+    hash=$(find kernel boot mk tools third_party Makefile -type f ! -name '*.pyc' -print0 |
+           sort -z | xargs -0 sha256sum | sha256sum)
+    echo "source-${hash:0:12}"
+fi

@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Verify M1 ELF layout and the freestanding runtime using LLVM tools."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+elf = Path(sys.argv[1])
+
+
+def inspect(name, *args):
+    tool = os.environ.get(name, 'llvm-' + name.lower() + '-18')
+    return subprocess.check_output([tool, *args, elf], text=True)
+
+
+def check(ok, reason):
+    if not ok:
+        sys.exit('ELF check failed: ' + reason)
+
+
+headers = inspect('READELF', '-hlW')
+check('ELF64' in headers and 'EXEC' in headers and 'X86-64' in headers, 'wrong ELF type')
+loads = [line.split() for line in headers.splitlines() if line.strip().startswith('LOAD ')]
+check([''.join(row[6:-1]) for row in loads] == ['RE', 'R', 'RW'], 'load permissions')
+check(all(int(row[-1], 0) == 4096 and int(row[2], 0) % 4096 == 0 for row in loads),
+      'segment alignment')
+check(int(loads[0][2], 0) == 0xffffffff80000000, 'kernel address')
+check(not inspect('NM', '-u').strip(), 'undefined symbols')
+symbols = {name: int(address, 16) for address, kind, name in
+           (line.split() for line in inspect('NM').splitlines() if line.strip())}
+check(f'Entry point 0x{symbols["kmain"]:x}' in headers, 'entry symbol')
+lo, hi = symbols['start'], symbols['end']
+rw = int(loads[2][2], 0)
+check(rw <= lo < hi and hi + 16 <= rw + int(loads[2][4], 0), 'request delimiters')
+for name in ('base bootloader_info firmware_type framebuffer memmap hhdm executable_address '
+             'executable_file executable_cmdline rsdp date_at_boot mp module stack paging').split():
+    check(lo < symbols[name] < hi and symbols[name] % 8 == 0, name)
+dis = inspect('OBJDUMP', '-d')
+check(not re.search(r'%(?:[xyz]?mm\d+|st\b)', dis), 'FP/SIMD registers')
+for name in ('memcpy', 'memmove', 'memset', 'memcmp'):
+    body = inspect('OBJDUMP', '-d', '--disassemble-symbols=' + name)
+    check(f'<{name}>:' in body and not re.search(r'\bcallq?\b|\bjmpq?\s+\S+ <' + name + '>', body),
+          name + ' missing or calls back into runtime')
+print('PASS  ELF64, entry, RX/R/RW, requests, symbols and runtime disassembly')

@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source tools/env
+source third_party/limine.version
+for name in clang ld.lld clang-format clang-tidy clangd llvm-objcopy llvm-objdump llvm-readelf llvm-nm llvm-addr2line llvm-strip; do
+    version=$("$name" --version)
+    [[ $version == *"18."* ]] || { echo "Expected LLVM 18 for $name" >&2; exit 1; }
+    printf '%s %s\n' "$name" "$(grep -m1 '18\.' <<< "$version")"
+done
+for name in qemu-system-x86_64 gdb git make xorriso sgdisk python3 curl limine; do
+    "$name" --version 2>&1 | sed -n '1p'
+done
+for name in mformat mcopy mtools; do "$name" -V | sed -n '1p'; done
+command -v fsck.fat
+dpkg-query -W dosfstools ovmf seabios
+for path in /usr/share/OVMF/OVMF_{CODE,VARS}_4M.fd /usr/share/seabios/bios-256k.bin .tools/limine/{BOOTX64.EFI,limine-bios.sys,limine-bios-cd.bin,limine-uefi-cd.bin,LICENSE,3RDPARTY.md}; do
+    test -s "$path" || { echo "Missing $path" >&2; exit 1; }
+done
+cmp third_party/limine.version .tools/limine/version
+limine --version | grep -Fx "Limine $VERSION"
+printf '%s  %s\n' "$HEADER_SHA256" third_party/limine.h "$ARCHIVE_SHA256" ".tools/cache/limine-$VERSION.tar.xz" | sha256sum --check -

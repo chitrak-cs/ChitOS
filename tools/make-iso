@@ -1,0 +1,16 @@
+#!/bin/bash
+# Limine v12.11.3 USAGE.md, BIOS/UEFI hybrid ISO.
+set -euo pipefail
+out=$1
+tree="$out/iso-root"
+loader=.tools/limine
+mkdir -p "$tree/boot/limine" "$tree/EFI/BOOT" "$tree/licenses/limine"
+cp "$out/kernel.elf" "$tree/boot/"
+cp boot/limine.conf "$loader"/limine-{bios.sys,bios-cd.bin,uefi-cd.bin} "$tree/boot/limine/"
+cp "$loader"/BOOTX64.EFI "$tree/EFI/BOOT/"
+cp "$loader"/{LICENSE,3RDPARTY.md} "$tree/licenses/limine/"
+"${XORRISO:-xorriso}" -as mkisofs -quiet -R -r -J -b boot/limine/limine-bios-cd.bin \
+    -no-emul-boot -boot-load-size 4 -boot-info-table -hfsplus -apm-block-size 2048 \
+    --efi-boot boot/limine/limine-uefi-cd.bin -efi-boot-part --efi-boot-image \
+    --protective-msdos-label "$tree" -o "$out/chitos.iso"
+"$loader/limine" bios-install "$out/chitos.iso"

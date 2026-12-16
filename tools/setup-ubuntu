@@ -1,0 +1,36 @@
+#!/bin/bash
+# Extract Ubuntu packages locally. APT validates downloads against its signed index.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+mkdir -p .tools/bin build/setup
+(
+    cd build/setup
+    packages=(lld-18 clang-format-18 clangd-18 mtools libgrpc++1.51t64 libgrpc29t64 libprotoc32t64)
+    apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=2 download "${packages[@]}"
+    for package in "${packages[@]}"; do
+        version=$(apt-cache policy "$package" | awk '/Candidate:/ {print $2}')
+        file="${package}_${version/:/%3a}_amd64.deb"
+        checksum=$(apt-cache show "$package=$version" | awk '/^SHA256:/ {print $2; exit}')
+        printf '%s  %s\n' "$checksum" "$file" | sha256sum -c -
+        dpkg-deb -x "$file" "$root/.tools"
+    done
+)
+cd .tools/bin
+for name in clang-format ld.lld; do
+    ln -sfn "../usr/bin/$name-18" "$name-18"
+done
+for name in mtools mformat mcopy mdir mmd; do
+    ln -sfn "../usr/bin/$name" "$name"
+done
+cat > clangd-18 <<'SCRIPT'
+#!/bin/sh
+prefix=$(dirname "$(readlink -f "$0")")/../usr
+export LD_LIBRARY_PATH="$prefix/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$prefix/bin/clangd-18" "$@"
+SCRIPT
+chmod +x clangd-18
+for name in clang-format clangd ld.lld; do
+    ln -sfn "$name-18" "$name"
+done
+printf 'To use the local tools in this shell from the project root, run\n  source tools/env\n'
