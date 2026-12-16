@@ -1,3 +1,4 @@
+#include "boot.h"
 #include "console.h"
 #include "cpu.h"
 #include "diag.h"
@@ -91,6 +92,8 @@ _Noreturn void kmain(void)
     log_message(INFO, "cpu", "x86-64 / 4-level paging");
     cpu_detect();
     interrupt_init();
+    memory_init(memmap.response, (virt_addr){hhdm.response->offset}, executable_address.response,
+                display, rsdp.response, mp.response, module.response);
     log_message(INFO, "console", "COM1 + framebuffer / %u bpp", (unsigned)display->bpp);
     log_message(INFO, "font", "%s / 8x16", CHITOS_FONT);
     log_message(INFO, "kernel", "Diagnostics ready");

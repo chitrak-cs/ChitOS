@@ -5,6 +5,7 @@ SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c ker
            kernel/core/log.c kernel/core/console.c kernel/arch/x86_64/snapshot.c \
            kernel/core/ktest.c kernel/core/panic.c kernel/core/ubsan.c kernel/arch/x86_64/cpu.c \
            kernel/arch/x86_64/tables.c kernel/arch/x86_64/exceptions.c kernel/arch/x86_64/fault_tests.c
+SOURCES += kernel/core/boot.c kernel/mm/bootmem.c kernel/mm/pmm.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -55,7 +56,7 @@ $(1)/chitos.iso: $(1)/kernel.elf boot/limine.conf $$(LOADER)/version tools/make-
 -include $$($(1)/objects:.o=.d)
 endef
 $(eval $(call variant,build,-O2))
-$(eval $(call variant,build/debug,-Og -DCHITOS_UBSAN -fsanitize=undefined -fsanitize-minimal-runtime -fno-sanitize-recover=all))
+$(eval $(call variant,build/debug,-Og -DCHITOS_DEBUG -DCHITOS_UBSAN -fsanitize=undefined -fsanitize-minimal-runtime -fno-sanitize-recover=all))
 $(eval $(call variant,build/broken,-O2 -DCHITOS_BROKEN_ENTRY))
 
 KTESTS := console_selftest panic_selftest ubsan_selftest tables_selftest bp_selftest \
@@ -92,6 +93,8 @@ test-host: build/chitos.psf
 	build/test-format
 	$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -iquote kernel/include -Ithird_party tests/host/console.c kernel/core/console.c kernel/core/log.c kernel/lib/format.c -o build/test-console
 	build/test-console
+	$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -iquote kernel/include -Ithird_party tests/host/pmm.c kernel/mm/bootmem.c kernel/mm/pmm.c -o build/test-pmm
+	build/test-pmm
 check-elf: all
 	$(READELF) -lW build/kernel.elf
 	$(OBJDUMP) -d build/kernel.elf > build/kernel.dis
