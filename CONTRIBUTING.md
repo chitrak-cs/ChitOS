@@ -49,7 +49,7 @@ The normal build produces `build/kernel.elf`, `build/kernel.map`, `build/chitos.
 
 - `make run` boots UEFI. `make run-bios` uses SeaBIOS. Read the banner in the launching terminal and the graphical guest window. Normal boot halts after the diagnostics. Close the VM or press Ctrl+C. Without a display, use `tools/run-qemu run --headless` after building the ISO.
 - `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log, framebuffer and physical allocator checks with ASan and UBSan.
-- `make test` runs both static checks and then boots twice for every firmware and CPU pairing under TCG. Each attempt gets a fresh folder in `build/test-logs/`. A passing serial log contains the matching build ID, firmware, loader, memory and framebuffer fields, then exactly one complete `CHITOS-M1-BOOT-OK` line. The monitor must report the kernel stopped at its halt label. The deadline is 20 seconds per guest.
+- `make test` runs both static checks and then boots twice for every firmware and CPU pairing under TCG. Each attempt gets a fresh folder in `build/test-logs/`. A passing serial log contains the matching build ID, firmware, loader, memory and framebuffer fields, then one `CHITOS-M1-BOOT-OK` line, a change of CR3, remaining frame counts and one `CHITOS-M5-VM-OK` line. The monitor must report the kernel stopped at its halt label. The deadline is 20 seconds per guest.
 - To reproduce the negative control directly, run `make build/broken/chitos.iso` then `tools/run-qemu broken`. Expect FAIL and exit 1. The `negative` mode used by the suite passes only for that specific silent halt. A timeout, panic, early reset or QEMU error cannot satisfy it.
 
 ## Diagnostics and fonts
@@ -58,7 +58,7 @@ The default font is [ChitOS](fonts/chitos.hex), drawn as six columns of pixels p
 
 Run `make FONT=spleen iso` to use the [Spleen starter font](third_party/spleen/README.md) or `make FONT=chitos iso` to switch back. Pass the same setting to `make run` or `make test` for that build. The first max-CPU test in each firmware profile captures a QEMU screenshot and checks the title and boot marker against the selected font.
 
-Run `make ktest` for the thirteen kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. The full `make test` includes this 52-guest matrix, eight normal boots, GDB, the negative control, sanitizer-backed host tests and static image checks.
+Run `make ktest` for the nineteen kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. The full `make test` includes this 76-guest matrix, eight normal boots, GDB, the negative control, sanitizer-backed host tests and static image checks.
 
 Each case has its own `build/ktest/NAME/chitos.iso` with a `ktest=NAME` argument. To inspect one from the terminal after building it, run the following BIOS example.
 
@@ -88,6 +88,21 @@ Run `make test-host` for sanitized map validation, address round trips, sparse-m
 | `pmm_double_free` | Debug build panics at the repeated physical address with a trace through `free_frames`. QEMU exits with 35 |
 
 The [M4 notes](docs/notes/M4.md) cover the API and the [handoff contract](docs/boot-contract.md) records active reservations. For extra BIOS coverage, change `-m 512M` to `-m 64M` or `-m 5G` in the standalone exhaustion test. The latter exercises frames above 4 GiB.
+
+## Virtual memory checks
+
+Use `make ktest` or substitute a case below in the standalone commands above. The harness compares the announced root with the active CR3 and checks the remaining frame count. It also compares the post-switch marker against the selected font in the two normal display captures.
+
+| Case | Expected outcome |
+| --- | --- |
+| `vm_layout` | Kernel symbols, permissions, direct aliases, framebuffer, large pages and all stack guards agree with the [layout](docs/memory-layout.md) |
+| `vm_mapping` | Map, protect, remap, flush and unmap work. A cross-page uncached MMIO reservation is removed without touching registers. Free frames return to baseline |
+| `text_selftest` | Supervisor write to text faults with error 3 |
+| `nx_selftest` | Data fetch faults with error 17 at the ELF symbol nx_target |
+| `guard_selftest` | Bootstrap guard read faults with error 0 |
+| `df_selftest` | Stack overflow reaches IST1. QEMU records nested page faults then vector 8 in interrupts.log |
+
+The first two cases exit with 33 and the four deliberate faults exit with 35. The harness also tests rollback after a partial page-table allocation in `pmm_exhaust`. The host sanitizer suite covers virtual reservation alignment, overflow, fragmentation, exhaustion and reuse.
 
 ## Source debugging
 

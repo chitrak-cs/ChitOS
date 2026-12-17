@@ -33,6 +33,6 @@ The [address helpers](../kernel/mm/bootmem.c) translate individual addresses onl
 This is a future, one-way ownership transition. M4 never releases loader memory. All of these conditions must hold before a future allocator may admit even one bootloader-reclaimable frame.
 
 1. All consumers have copied or finished using response fields and strings, including the boot command line. No saved pointer can lead back to a response. The kernel has kept its own framebuffer description, RSDP location, module records and CPU topology.
-2. Every active CPU has switched to kernel-owned stacks, descriptor tables and page tables. The bootstrap stack and CR3 still belong to Limine in M4. M5 begins replacing them.
+2. Every active CPU has switched to kernel-owned stacks, descriptor tables and page tables. M5 replaces the bootstrap stack, IST pointers and CR3, and copies the command line into a 1,024-byte kernel buffer including the terminator. See the [virtual memory layout](memory-layout.md).
 3. Every secondary CPU has finished using the Limine trampoline, startup stack and MP mailbox. Copying the CPU IDs cannot replace the live mailbox needed to start an AP in M12.
 4. After synchronizing the CPUs and dropping all remaining loader references, the kernel can explicitly admit eligible loader pages exactly once, preserving the low 1 MiB reservation. ACPI memory, module payloads, the kernel, framebuffer and allocator metadata retain separate lifetimes.

@@ -38,11 +38,11 @@ All entries are accepted unless explicitly flagged. Later milestones still requi
 | D15 | Four-level paging simplifies the address space | M1 fixes minimum and maximum to four levels. M5 owns the tables |
 | D16 | ChitOS syscall numbers and System V-style register conventions | M18 uses RAX for number and RDI, RSI, RDX, R10, R8, R9 for arguments. Validate user return state before return |
 | D17 | q35, TCG, 512 MiB, max and qemu64 for CPU coverage | M1 starts with one CPU. M12 adds four CPUs |
-| D18 | Keep page zero unmapped, discover the direct map, reserve distinct virtual windows | M5 must check overlap and fix addresses. M14 modules stay within the top 2 GiB |
+| D18 | Keep page zero unmapped, discover the direct map, reserve distinct virtual windows | M5 checks overlap and fixes the [window boundaries](docs/memory-layout.md). M14 modules stay within the top 2 GiB |
 
 ## First boot contract
 
-Limine loads the ELF on either firmware, maps the three segments and transfers to the C entry with interrupts disabled. ChitOS verifies the handoff, initializes COM1, reports the build and guest state, then emits `CHITOS-M1-BOOT-OK` and halts. The harness checks firmware, banner and marker in order within a deadline. See the [handoff details](docs/boot-contract.md).
+Limine loads the ELF on either firmware, maps the three segments and transfers to the C entry with interrupts disabled. ChitOS verifies the handoff, initializes COM1, reports the build and guest state, then emits `CHITOS-M1-BOOT-OK` before initializing its CPU tables and memory managers. The harness checks firmware, banner and marker in order within a deadline. See the [handoff details](docs/boot-contract.md).
 
 ## CPU exception handling · 16 December 2026
 
@@ -53,3 +53,7 @@ M3 replaces the loader's GDT with bootstrap-CPU code, data and TSS descriptors, 
 M4 uses a [compact bitmap](kernel/mm/pmm.c) over 4 KiB frames in Limine usable ranges above the first MiB. The bitmap occupies whole pages at the start of the first sufficiently large usable span. Physical holes consume no bits. Only the bootstrap CPU may use the pool, with interrupts disabled. There is no allocator lock yet. Revisit synchronization before concurrent allocation.
 
 The [frame API](kernel/include/pmm.h) takes byte alignments and frame counts, returns 0 or a negative errno, and writes the physical result only on success. An allocation owns exactly the returned run until a matching free. The [boot contract](docs/boot-contract.md#boot-data-retired) specifies when loader pages can change ownership. A buddy allocator behind the same API is planned by M15. See the [M4 notes](docs/notes/M4.md) for the bitmap and tests.
+
+## Virtual memory · 17 December 2026
+
+The bootstrap CPU builds and activates a kernel-owned four-level address space. The [memory layout](docs/memory-layout.md) specifies kernel permissions, the direct map, guarded stacks, device mappings and local invalidation. The kernel requires NX, PAT and PGE. Hardware interrupts remain disabled. A successful switch emits `CHITOS-M5-VM-OK` after CPU and stack checks. See the [M5 notes](docs/notes/M5.md).

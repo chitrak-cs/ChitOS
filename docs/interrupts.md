@@ -46,7 +46,7 @@ The [shared header](../kernel/arch/x86_64/interrupt.h) asserts the hardware boun
 
 The dispatcher captures CR2 before printing anything. A page fault reports its access bits and fault address. Selector errors distinguish GDT, LDT and IDT indices and the external bit. Error zero means there is no selector to decode. An unhandled exception uses the lock-independent panic path, prints the saved machine state, and starts its trace at the exact interrupted RIP. Subsequent entries use return addresses from the bounded boot frame chain.
 
-Each emergency stack occupies 16 KiB of aligned static storage. IST1 handles double fault, IST2 handles NMI and IST3 handles machine check. The test suite enters vectors 2 and 18 using software interrupts and verifies where the frame landed. It does not synthesize a hardware machine check or force a double fault. Guarded stacks and the overflow test belong to M5.
+Each emergency stack uses 16 KiB of early static storage before M5 switches to [guarded stacks](memory-layout.md#stacks). IST1 handles double fault, IST2 handles NMI and IST3 handles machine check. The test suite enters vectors 2 and 18 using software interrupts and verifies where the frame landed. M5 separately forces a double fault by pushing into the bootstrap guard with an exhausted stack. Supervisor page faults always panic. The M18 user-fault hook currently declines all faults.
 
 ## Specification references
 

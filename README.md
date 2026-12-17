@@ -2,9 +2,9 @@
 
 ChitOS is an experimental x86-64 operating system written in freestanding C and assembly. It boots through Limine on UEFI and legacy BIOS. The same hybrid ISO runs under both firmware profiles in QEMU.
 
-ChitOS displays boot diagnostics in its own 8×16 bitmap font. It installs its own CPU tables, reports exceptions with registers and named stack frames, and can resume after a handled breakpoint. Its physical memory allocator supplies 4 KiB frames and aligned contiguous runs, with optional zeroing. Virtual memory management is next. The kernel has no shell or keyboard input yet.
+ChitOS displays boot diagnostics in its own 8×16 bitmap font. It installs its own CPU tables, reports exceptions with registers and named stack frames, and can resume after a handled breakpoint. Its physical memory allocator supplies 4 KiB frames and aligned contiguous runs, with optional zeroing. ChitOS runs on its own page tables with protected code, non-executable data and guarded stacks. The kernel heap is next. The kernel has no shell or keyboard input yet.
 
-![ChitOS framebuffer captured from the M4 UEFI guest](docs/boot-m4.png)
+![ChitOS framebuffer captured from the M5 UEFI guest](docs/boot-m5.png)
 
 ## Quick start
 
@@ -22,7 +22,7 @@ make run
 
 Use `make run-bios` for legacy BIOS or `make debug` for a paused guest. Boot messages appear on serial in the launching terminal. The kernel halts after reporting its result.
 
-[Architecture](ARCHITECTURE.md) · [Roadmap and test evidence](ROADMAP.md) · [Build and debugging guide](CONTRIBUTING.md) · [Boot contract](docs/boot-contract.md) · [Exception handling](docs/interrupts.md) · [Physical memory](docs/notes/M4.md)
+[Architecture](ARCHITECTURE.md) · [Roadmap and test evidence](ROADMAP.md) · [Build and debugging guide](CONTRIBUTING.md) · [Boot contract](docs/boot-contract.md) · [Exception handling](docs/interrupts.md) · [Physical memory](docs/notes/M4.md) · [Virtual memory](docs/memory-layout.md)
 
 ## Licensing
 

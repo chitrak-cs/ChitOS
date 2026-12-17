@@ -1,6 +1,6 @@
 # ChitOS roadmap
 
-**M0–M4 passed on 16 December 2026.** M5 is next, covering kernel-owned page tables, virtual memory permissions and stack guards. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
+**M0–M5 have passed.** M6 is next, covering the kernel heap. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
 
 The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md) for reproduction steps.
 
@@ -113,3 +113,24 @@ The console is ASCII-only. Panic registers represent the diagnostic routine's li
 **Additional coverage.** Run `m4-extra-7b7wjw8j` passed 34/34 supplementary cases. BIOS max exhausted and restored 15,878 frames at 64 MiB and 1,310,134 at 5 GiB. Both sizes passed aligned reuse. Four-vCPU guests passed four normal boots and two allocator cases on the bootstrap CPU. Two UBSan allocator cases, two boots with a test module containing the project licence, and 20 consecutive BIOS max exhaustion runs also passed. The system OVMF images retained their checksums.
 
 **Limits.** The allocator remains single-CPU. The APs stayed parked during four-vCPU tests. Loader pages remain reserved until all live boot dependencies retire. Buddy allocation is due by M15. No physical hardware was tested.
+
+## M5 evidence · 17 December 2026
+
+**Source and scope.** The clean local clone of `a42c0f0` ran `make -j6 test compdb`. Its ISO SHA-256 was `1b827ac2de1a36829114921487f35764224d347999eb28a4061f2a04d03b6490`. The previous session stopped before the last profile finished. The figures below use the complete rerun. See the [memory layout](docs/memory-layout.md), [learning note](docs/notes/M5.md), [UEFI capture](docs/boot-m5.png) and [test guide](CONTRIBUTING.md#virtual-memory-checks).
+
+**Kernel cases.** Run `20261217T124234Z-j7j_8_4u` passed all 76 cases across SeaBIOS and OVMF with the max and qemu64 CPU models under q35 TCG. Each guest switched CR3 and printed `CHITOS-M5-VM-OK`. The following six cases ran in all four profiles.
+
+| Case | Observed result |
+| --- | --- |
+| Layout | Image translations and permissions, read-only aliases, WC framebuffer, large pages and all four guarded stacks matched |
+| Mapping operations | Remap, protection, invalidation, 2 MiB leaves, user mappings and unaligned UC MMIO passed. The free frame count returned to baseline |
+| Text write | #PF error 3 at 0xffffffff80000000 |
+| Fetch from data | #PF error 17 with CR2 and RIP at nx_target in the matching ELF |
+| Guard read | #PF error 0 at 0xffffc00000000000 |
+| Stack overflow | QEMU traced nested page faults and vector 8. The double-fault frame landed on IST1 at 0xffffc00000015f50 |
+
+**Independent checks.** Run `m5-monitor-vu1u2_7t` read control registers and walked the live guest tables through QEMU on BIOS and UEFI. Both confirmed the null page, kernel sections, direct aliases, guards, framebuffer cache bits and a 2 MiB leaf. All 42 additional cases passed in `m5-extra-szm_k10b`, including 64 MiB, 5 GiB, four-vCPU startup, debug builds, module boots and 20 repeated layout tests. Three guests with NX, PAT or PGE individually disabled stopped before switching in `m5-features-i7am3138`.
+
+**Limits.** The bootstrap CPU alone used the allocator. The secondary CPUs remained parked. Loader memory stays reserved. The MMIO test checked mappings without accessing device registers. Physical hardware, user-mode execution and remote TLB shootdowns remain untested.
+
+**Regression checks.** Run `20261217T124441Z-t090b2vd` passed eight normal boots, two framebuffer comparisons and GDB. Run `20261217T124456Z-ysp7ruqu` correctly detected the broken image. The full command finished in 143.05 seconds. Host sanitizers, formatting, ELF and vector checks all passed.
