@@ -1,5 +1,6 @@
 #include "boot.h"
 #include "diag.h"
+#include "heap.h"
 #include "log.h"
 #include "pmm.h"
 #include "string.h"
@@ -10,6 +11,20 @@ static void baseline(struct frame_stats before)
     struct frame_stats after = pmm_stats(&physical_memory);
     KASSERT(after.free == before.free && after.total == before.total);
     KASSERT(after.bitmap.value == before.bitmap.value && after.bitmap_pages == before.bitmap_pages);
+}
+
+static void heap_rollback(void)
+{
+    // Two free frames cover a descriptor slab and one mapped page. The
+    // second data page must fail. Neither the frame nor the VA may leak.
+    virt_addr first, again;
+    KASSERT(!vm_reserve(2, PAGE_SIZE, &first) && !vm_release(first, 2));
+    KASSERT(pmm_stats(&physical_memory).free == 2);
+    KASSERT(!vmalloc(PAGE_SIZE + 1, KM_ATOMIC));
+    KASSERT(pmm_stats(&physical_memory).free == 2);
+    KASSERT(!vm_reserve(2, PAGE_SIZE, &again) && again.value == first.value);
+    struct translation t;
+    KASSERT(vm_translate(first, &t) == -VM_ENOENT && !vm_release(again, 2));
 }
 
 // Walk the unmodified handoff copy, independent of the allocator's spans and
@@ -33,6 +48,8 @@ static size_t walk_frames(struct frame_stats before, phys_addr *last)
             }
             if (!last) {
                 KASSERT(!free_frames(&physical_memory, (phys_addr){p}, 1));
+                if (count == 1)
+                    heap_rollback();
             } else {
                 KASSERT(!alloc_frame(&physical_memory, false, last));
                 KASSERT(last->value == p);
