@@ -61,3 +61,7 @@ The bootstrap CPU builds and activates a kernel-owned four-level address space. 
 ## Kernel heap · 17 December 2026
 
 M6 adds eight slab classes, named object caches and separately tracked page runs. Small allocations share frames. Large kmalloc buffers require contiguous frames. Virtual buffers use individually mapped frames. The bootstrap CPU owns all metadata with interrupts disabled, and no path sleeps. Revisit synchronization, interrupt context and reclaim before enabling concurrent allocation. The [heap notes](docs/notes/M6.md) cover ownership, release, debug instrumentation and current limits.
+
+## ACPI discovery · 17 December 2026
+
+M7 separates the [table parser](kernel/acpi/parse.c) from [firmware mapping](kernel/acpi/init.c). The bootstrap CPU owns discovery after the VM and heap are online, with interrupts disabled. It retains verified child tables in read-only, non-executable mappings and exposes a [read-only catalog](kernel/include/acpi.h). The current PC profile requires an RSDP, one MADT and one FADT. An invalid root, inaccessible child or malformed known record stops boot after cleanup. The [ACPI notes](docs/notes/M7.md) describe lookup, limits and lifetimes. The controller and clock drivers will own register access. Discovery reads only table data.

@@ -7,7 +7,7 @@ ChitOS uses four levels of x86-64 paging. The [linker](../kernel/arch/x86_64/lin
 | 0 | `0x1000` | Unmapped null page |
 | `0x1000` | `0x0000800000000000` | Future process mappings. Empty at normal boot |
 | Limine HHDM offset | `0xffffc00000000000` | Sparse direct map, bounded at boot |
-| `0xffffc00000000000` | `0xffffc10000000000` | 1 TiB for stacks, vmalloc and explicit device mappings |
+| `0xffffc00000000000` | `0xffffc10000000000` | 1 TiB for stacks, vmalloc, ACPI tables and explicit device mappings |
 | `0xffffffff80000000` | `__kernel_end` | Kernel image, limited to the first 512 MiB of the top 2 GiB |
 | `0xffffffffa0000000` | Top of address space | Reserved for M14 modules |
 
@@ -23,9 +23,10 @@ The bootstrap CPU requires NX, PGE and PAT. It builds an independent PML4 from z
 | Usable RAM, loader RAM and active stacks | Read, write | 0 |
 | Direct aliases of the kernel, modules, ACPI and reserved-mapped firmware data | Read | 0 |
 | Framebuffer | Read, write | 5, write-combining |
+| [Explicit ACPI table views](notes/M7.md) | Read | 0, write-back |
 | Explicit MMIO | Read, write | 3, uncached |
 
-Only text is executable at normal boot. All kernel leaves are supervisor-only and global. The HHDM retains the loader offset, normally `0xffff800000000000` in these guests. Usable RAM uses 2 MiB leaves where both addresses align and the whole leaf fits one usable range. Other leaves are 4 KiB. Holes and arbitrary device addresses have no implicit mapping. Firmware MTRRs can affect effective caching.
+Only text is executable at normal boot. All kernel leaves are supervisor-only. Kernel image, direct map and stack leaves are global. Explicit ACPI views use non-global 4 KiB leaves. The HHDM retains the loader offset, normally `0xffff800000000000` in these guests. Usable RAM uses 2 MiB leaves where both addresses align and the whole leaf fits one usable range. Other leaves are 4 KiB. Holes and arbitrary device addresses have no implicit mapping. Firmware MTRRs can affect effective caching.
 
 ## Stacks
 

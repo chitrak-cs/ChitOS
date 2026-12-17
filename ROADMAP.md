@@ -1,6 +1,6 @@
 # ChitOS roadmap
 
-**M0–M6 have passed.** M7 is next, covering ACPI table discovery and validation. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
+**M0–M7 have passed.** M8 is next, covering interrupt controllers and IRQ routing. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
 
 The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md) for reproduction steps.
 
@@ -155,3 +155,24 @@ The console is ASCII-only. Panic registers represent the diagnostic routine's li
 **Limits.** Tests ran under QEMU TCG and on the host against mock pages. The heap is boot-CPU-only with interrupts disabled. Both allocation modes are nonblocking until scheduling and reclaim exist. Thread, inode and file caches used representative test sizes pending their actual type definitions.
 
 **Full regression.** The 92 kernel cases passed on all four firmware and CPU pairings, 23 cases per pairing. Run `20261217T125141Z-85a1dcnk` passed eight normal boots, framebuffer comparisons and the GDB breakpoint. Run `20261217T125156Z-n35itxwu` detected the intentionally broken entry. The full command took 168.27 seconds. Formatting, ELF layout, all 256 vector stubs, host ASan and UBSan checks passed. A separate sanitizer run filled and drained four mock pages at each named object size from 1 to 2,048 bytes in both layouts.
+
+## M7 evidence · 17 December 2026
+
+**Build.** A clean clone of `929eda0` used checksum-verified cached packages and Limine. The ISO SHA-256 was `62423a3d4dded84921dfc626914f267ac0bf1d282e71734de6ce499001d83c57`. See the [UEFI capture](docs/boot-m7.png), [ACPI notes](docs/notes/M7.md) and [reproduction steps](CONTRIBUTING.md#acpi-checks).
+
+**Discovery.** In run `20261217T131309Z-xpwh2_xe`, the one-CPU q35 guests reported the following data. Both firmware profiles described a local APIC at `0xfee00000`, one I/O APIC at `0xfec00000` with GSI base 0 and an ISA IRQ0 override to GSI 2.
+
+| Firmware | RSDP revision | Root | Child tables | HPET | PCI segment 0, buses 0–255 |
+| --- | --- | --- | --- | --- | --- |
+| SeaBIOS | 0 | RSDT | 5 | `0xfed00000` | `0xb0000000` |
+| OVMF | 2 | XSDT | 6 | `0xfed00000` | `0xe0000000` |
+
+Both reported SCI 9, century index `0x32`, a 24-bit PM timer at `0x608` and reset register `0xcf9`. The topology test compared enabled APIC IDs with Limine and inspected each explicit table mapping for read-only, supervisor-only, non-executable access.
+
+**Fault injection.** The guest rejected a bad checksum and a zero-length MADT record with a repaired checksum, then parsed the untouched firmware table and restored its free-frame count. Host tests covered above-4-GiB addresses, indexed SSDTs, disabled processors, x2APICs, NMIs, malformed tables, record capacity and rollback after each simulated mapping failure. A separate ASan and UBSan sweep exercised 529,832 parser calls with buffers of 0–300 bytes, eight start offsets and varied record lengths.
+
+**Extra tests.** Run `m7-extra-uxq0hhcs` passed 34 cases covering 64 MiB and 5 GiB BIOS guests, two and eight CPUs, four debug UBSan boots and 20 consecutive four-CPU corruption tests. Run `m7-spleen-4yldc6pg` passed both alternative font checks. The harness rejected all 28 altered logs in `m7-mutations-f88gqrhj`.
+
+**Limits.** Tests used QEMU TCG and synthetic firmware data. Secondary CPUs remained parked. Discovery read table contents only. Controller programming, external interrupt delivery, timer operation, PCI access and AML execution remain outside M7.
+
+**Full regression.** `make -j6 test compdb` finished in 189.84 seconds. Run `20261217T131309Z-xpwh2_xe` passed 104/104 kernel checks. Each SeaBIOS and OVMF pairing with max and qemu64 passed 25 one-CPU cases and a four-CPU topology case with APIC IDs 0–3. Run `20261217T131602Z-mvbdy913` passed eight normal boots, framebuffer comparisons and the GDB breakpoint. Run `20261217T131616Z-2e4cb9cc` correctly detected the deliberately broken entry. Formatting, ELF layout, all 256 vector stubs and the sanitizer-backed host tests passed.
