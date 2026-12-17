@@ -1,6 +1,6 @@
 # ChitOS roadmap
 
-**M0–M5 have passed.** M6 is next, covering the kernel heap. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
+**M0–M6 have passed.** M7 is next, covering ACPI table discovery and validation. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
 
 The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md) for reproduction steps.
 
@@ -134,3 +134,24 @@ The console is ASCII-only. Panic registers represent the diagnostic routine's li
 **Limits.** The bootstrap CPU alone used the allocator. The secondary CPUs remained parked. Loader memory stays reserved. The MMIO test checked mappings without accessing device registers. Physical hardware, user-mode execution and remote TLB shootdowns remain untested.
 
 **Regression checks.** Run `20261217T124441Z-t090b2vd` passed eight normal boots, two framebuffer comparisons and GDB. Run `20261217T124456Z-ysp7ruqu` correctly detected the broken image. The full command finished in 143.05 seconds. Host sanitizers, formatting, ELF and vector checks all passed.
+
+## M6 evidence · 17 December 2026
+
+**Build.** A clean local clone of `4307c7e` used checksum-verified cached packages and Limine, then ran `make -j6 test compdb`. The ISO SHA-256 was `75de4b4b4340a0a45604ab0b9e773dc1be5f459d60a04992339b6190ce0bd035`. See the [UEFI capture](docs/boot-m6.png), [heap notes](docs/notes/M6.md) and [reproduction steps](CONTRIBUTING.md#heap-checks).
+
+**Heap stress.** Run `20261217T124911Z-3rq7rks_` used seed `0xc41706` for 100,000 random allocation or release operations per guest, with requests from 1 byte through 64 KiB. After draining live slots, each profile had verified all 50,028 allocations, including 6,294 virtual buffers. Each returned to its post-VM free-frame baseline.
+
+| Firmware | CPU | Free frames before | Free frames after |
+| --- | --- | ---: | ---: |
+| SeaBIOS | max | 130,488 | 130,488 |
+| SeaBIOS | qemu64 | 130,485 | 130,485 |
+| OVMF | max | 120,017 | 120,017 |
+| OVMF | qemu64 | 118,990 | 118,990 |
+
+**Ownership and error paths.** Named caches reused slots. A 64 KiB kmalloc run was physically contiguous. A virtual buffer spanned deliberately separated frames. With two frames left, vmalloc failed partway through and returned its descriptor, mapped page and reservation. The debug guests reported the exact km32 double-free and red-zone panics. Mock-page sanitizer tests checked both normal and debug slab layouts, including exhaustion, prefix and suffix damage, poison and counters.
+
+**Extra tests.** All 38 cases in `m6-extra-lr60186i` passed. These included 64 MiB and 5 GiB configurations, four-vCPU guests with secondary CPUs parked, three UBSan runs, two module boots and 20 consecutive BIOS max stress runs. The alternative Spleen font passed UEFI normal and BIOS debug display checks in `m6-spleen-i00ozk_q`. The harness rejected 28 modified transcripts or exit codes in `m6-mutant-sl_ev0jq`.
+
+**Limits.** Tests ran under QEMU TCG and on the host against mock pages. The heap is boot-CPU-only with interrupts disabled. Both allocation modes are nonblocking until scheduling and reclaim exist. Thread, inode and file caches used representative test sizes pending their actual type definitions.
+
+**Full regression.** The 92 kernel cases passed on all four firmware and CPU pairings, 23 cases per pairing. Run `20261217T125141Z-85a1dcnk` passed eight normal boots, framebuffer comparisons and the GDB breakpoint. Run `20261217T125156Z-n35itxwu` detected the intentionally broken entry. The full command took 168.27 seconds. Formatting, ELF layout, all 256 vector stubs, host ASan and UBSan checks passed. A separate sanitizer run filled and drained four mock pages at each named object size from 1 to 2,048 bytes in both layouts.

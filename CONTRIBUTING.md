@@ -48,8 +48,8 @@ make test
 The normal build produces `build/kernel.elf`, `build/kernel.map`, `build/chitos.iso` and `build/compile_commands.json`. The compilation database is linked at the root for clangd. `make clean` removes build outputs including logs. `make distclean` also removes local tools and cached downloads. Re-run setup after distclean.
 
 - `make run` boots UEFI. `make run-bios` uses SeaBIOS. Read the banner in the launching terminal and the graphical guest window. Normal boot halts after the diagnostics. Close the VM or press Ctrl+C. Without a display, use `tools/run-qemu run --headless` after building the ISO.
-- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log, framebuffer and physical allocator checks with ASan and UBSan.
-- `make test` runs both static checks and then boots twice for every firmware and CPU pairing under TCG. Each attempt gets a fresh folder in `build/test-logs/`. A passing serial log contains the matching build ID, firmware, loader, memory and framebuffer fields, then one `CHITOS-M1-BOOT-OK` line, a change of CR3, remaining frame counts and one `CHITOS-M5-VM-OK` line. The monitor must report the kernel stopped at its halt label. The deadline is 20 seconds per guest.
+- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log, framebuffer, physical allocator, virtual reservation and slab checks with ASan and UBSan.
+- `make test` runs both static checks and then boots twice for every firmware and CPU pairing under TCG. Each attempt gets a fresh folder in `build/test-logs/`. A passing serial log contains the matching build ID, firmware, loader, memory and framebuffer fields, then one `CHITOS-M1-BOOT-OK` line, a change of CR3, remaining frame counts, `CHITOS-M5-VM-OK` and `CHITOS-M6-HEAP-OK` in order. The monitor must report the kernel stopped at its halt label. The deadline is 20 seconds per guest.
 - To reproduce the negative control directly, run `make build/broken/chitos.iso` then `tools/run-qemu broken`. Expect FAIL and exit 1. The `negative` mode used by the suite passes only for that specific silent halt. A timeout, panic, early reset or QEMU error cannot satisfy it.
 
 ## Diagnostics and fonts
@@ -58,7 +58,7 @@ The default font is [ChitOS](fonts/chitos.hex), drawn as six columns of pixels p
 
 Run `make FONT=spleen iso` to use the [Spleen starter font](third_party/spleen/README.md) or `make FONT=chitos iso` to switch back. Pass the same setting to `make run` or `make test` for that build. The first max-CPU test in each firmware profile captures a QEMU screenshot and checks the title and boot marker against the selected font.
 
-Run `make ktest` for the nineteen kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. The full `make test` includes this 76-guest matrix, eight normal boots, GDB, the negative control, sanitizer-backed host tests and static image checks.
+Run `make ktest` for the 23 kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. The full `make test` includes this 92-guest matrix, eight normal boots, GDB, the negative control, sanitizer-backed host tests and static image checks.
 
 Each case has its own `build/ktest/NAME/chitos.iso` with a `ktest=NAME` argument. To inspect one from the terminal after building it, run the following BIOS example.
 
@@ -83,7 +83,7 @@ Run `make test-host` for sanitized map validation, address round trips, sparse-m
 
 | Case | Required result |
 | --- | --- |
-| `pmm_exhaust` | The next allocation returns −12, the restored count matches the initial capacity, and QEMU exits with 33 |
+| `pmm_exhaust` | The next allocation returns −12, the restored count matches the free frames after the VM switch, and QEMU exits with 33 |
 | `pmm_runs` | Seven frames aligned to 2 MiB are reused with all 28,672 bytes zeroed. QEMU exits with 33 |
 | `pmm_double_free` | Debug build panics at the repeated physical address with a trace through `free_frames`. QEMU exits with 35 |
 
@@ -103,6 +103,19 @@ Use `make ktest` or substitute a case below in the standalone commands above. Th
 | `df_selftest` | Stack overflow reaches IST1. QEMU records nested page faults then vector 8 in interrupts.log |
 
 The first two cases exit with 33 and the four deliberate faults exit with 35. The harness also tests rollback after a partial page-table allocation in `pmm_exhaust`. The host sanitizer suite covers virtual reservation alignment, overflow, fragmentation, exhaustion and reuse.
+
+## Heap checks
+
+Run `make test-host` to exercise normal and debug slab layouts against three mock pages under ASan and UBSan. The tests check each class through exhaustion, inspect freed bytes, corrupt both guards, and verify cache counters, alignment and reuse. Run `make ktest` for the [heap tests](kernel/mm/heap_tests.c) as part of the full kernel matrix. For a single case substitute its name for `pf_selftest` in both commands above.
+
+| Case | Required result |
+| --- | --- |
+| `heap_contract` | Named caches reuse slots. A 64 KiB kmalloc buffer has contiguous frames. A fragmented vmalloc buffer verifies its contents and unmaps on release |
+| `heap_stress` | Seed 0xc41706, 100,000 operations across 1 to 65,536 bytes. Every buffer verifies and the initial free count is restored |
+| `heap_double_free` | Debug build reports a repeated free in km32 and a trace through kfree |
+| `heap_redzone` | Debug build reports a one-byte overrun in km32 and a trace through kfree |
+
+The first two cases exit with status 33. The debug cases require status 35 with the specific panic. The existing `pmm_exhaust` case also forces a two-page vmalloc to fail partway through and checks that the frame and virtual reservation are reusable. Normal boots allocate and release a small object before emitting the heap marker. See the [heap notes](docs/notes/M6.md) for the allocation contract.
 
 ## Source debugging
 

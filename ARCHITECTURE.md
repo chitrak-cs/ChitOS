@@ -57,3 +57,7 @@ The [frame API](kernel/include/pmm.h) takes byte alignments and frame counts, re
 ## Virtual memory · 17 December 2026
 
 The bootstrap CPU builds and activates a kernel-owned four-level address space. The [memory layout](docs/memory-layout.md) specifies kernel permissions, the direct map, guarded stacks, device mappings and local invalidation. The kernel requires NX, PAT and PGE. Hardware interrupts remain disabled. A successful switch emits `CHITOS-M5-VM-OK` after CPU and stack checks. See the [M5 notes](docs/notes/M5.md).
+
+## Kernel heap · 17 December 2026
+
+M6 adds eight slab classes, named object caches and separately tracked page runs. Small allocations share frames. Large kmalloc buffers require contiguous frames. Virtual buffers use individually mapped frames. The bootstrap CPU owns all metadata with interrupts disabled, and no path sleeps. Revisit synchronization, interrupt context and reclaim before enabling concurrent allocation. The [heap notes](docs/notes/M6.md) cover ownership, release, debug instrumentation and current limits.
