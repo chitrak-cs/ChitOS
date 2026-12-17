@@ -25,6 +25,7 @@ ADDR2LINE = os.environ.get("ADDR2LINE", "llvm-addr2line-18")
 OVMF = Path(os.environ.get("OVMF_DIR", "/usr/share/OVMF"))
 MARKER = "CHITOS-M1-BOOT-OK"
 VM_MARKER = "CHITOS-M5-VM-OK"
+HEAP_MARKER = "CHITOS-M6-HEAP-OK"
 
 
 def guest_command(folder, image, firmware, cpu):
@@ -98,7 +99,7 @@ def verify_display(folder, monitor, deadline, text):
     name = Path("build/id.h").read_text().split('"')[3]
     font = Path("build/chitos.psf" if name == "chitos" else "third_party/spleen/spleen.psf")
     glyphs = font.read_bytes()[32:]
-    for row, line in ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (5, text), (17, VM_MARKER)):
+    for row, line in ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (5, text), (17, VM_MARKER), (18, HEAP_MARKER)):
         for col, c in enumerate(line):
             for y in range(16):
                 bits = glyphs[16 * ord(c) + y]
@@ -156,6 +157,8 @@ def vm_frames(output):
     before = memory_frames(output)
     switch = re.search(r"CR3 (0x[0-9a-f]+) -> (0x[0-9a-f]+) / 2M leaves=([1-9]\d*)\n", output)
     live = re.search(r"CR3=(0x[0-9a-f]+) used=(\d+) free=(\d+)\n" + VM_MARKER + r"\n", output)
+    if output.count(HEAP_MARKER) != 1 or VM_MARKER + "\n" + HEAP_MARKER + "\n" not in output:
+        return 0
     if (not before or not switch or not live or output.count(VM_MARKER) != 1 or
             not 0 <= output.find(MARKER) < switch.start() < live.start() < output.find("Diagnostics ready")):
         return 0
@@ -171,7 +174,7 @@ def classify(folder, child, elf, firmware, deadline):
     symbols = sp.check_output([NM, elf], timeout=3)
     address = re.search(rb"^([0-9a-f]+) T chitos_halted$", symbols, re.M)[1]
     expected_id = Path("build/id.h").read_text().split('"')[1]
-    banner = (rf"ChitOS M5 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
+    banner = (rf"ChitOS M6 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
               rf"memmap=[1-9]\d* hhdm=0x[0-9a-f]+ framebuffer=[1-9]\d*x[1-9]\d*\n{MARKER}\n")
     while time.monotonic() < deadline:
         result = child.poll()

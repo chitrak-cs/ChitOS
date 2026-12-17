@@ -7,6 +7,7 @@ SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c ker
            kernel/arch/x86_64/tables.c kernel/arch/x86_64/exceptions.c kernel/arch/x86_64/fault_tests.c
 SOURCES += kernel/core/boot.c kernel/mm/bootmem.c kernel/mm/pmm.c kernel/mm/pmm_tests.c
 SOURCES += kernel/mm/ranges.c kernel/mm/vm.c kernel/arch/x86_64/paging.c kernel/arch/x86_64/vm_tests.c
+SOURCES += kernel/mm/slab.c kernel/mm/heap.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -82,7 +83,7 @@ compdb: $(build/objects)
 	@python3 -c 'import json,sys; print(json.dumps([json.loads(open(f).read().strip().rstrip(",")) for f in sys.argv[1:]],indent=2))' $(addsuffix .json,$^) > build/compile_commands.json
 	@ln -sfn build/compile_commands.json compile_commands.json
 format-check:
-	$(FORMAT) --dry-run --Werror $(SOURCES) kernel/include/*.h kernel/arch/x86_64/*.h tests/host/*.c
+	$(FORMAT) --dry-run --Werror $(SOURCES) kernel/mm/*.h kernel/include/*.h kernel/arch/x86_64/*.h tests/host/*.c
 run: iso
 	tools/run-qemu run
 run-bios: iso
@@ -99,6 +100,10 @@ test-host: build/chitos.psf
 	build/test-pmm
 	$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -iquote kernel/include -Ithird_party tests/host/ranges.c kernel/mm/ranges.c -o build/test-ranges
 	build/test-ranges
+	for mode in normal debug; do \
+		extra=""; if [ "$$mode" = debug ]; then extra=-DCHITOS_DEBUG; fi; \
+		$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $$extra -iquote kernel/include -Ithird_party tests/host/slab.c kernel/mm/slab.c -o build/test-slab-$$mode && build/test-slab-$$mode || exit 1; \
+	done
 check-elf: all
 	$(READELF) -lW build/kernel.elf
 	$(OBJDUMP) -d build/kernel.elf > build/kernel.dis
