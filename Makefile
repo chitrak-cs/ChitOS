@@ -8,6 +8,7 @@ SOURCES := kernel/core/main.c kernel/arch/x86_64/early.c kernel/lib/memory.c ker
 SOURCES += kernel/core/boot.c kernel/mm/bootmem.c kernel/mm/pmm.c kernel/mm/pmm_tests.c
 SOURCES += kernel/mm/ranges.c kernel/mm/vm.c kernel/arch/x86_64/paging.c kernel/arch/x86_64/vm_tests.c
 SOURCES += kernel/mm/slab.c kernel/mm/heap.c kernel/mm/heap_tests.c
+SOURCES += kernel/acpi/parse.c kernel/acpi/init.c kernel/acpi/tests.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -65,6 +66,7 @@ KTESTS := console_selftest panic_selftest ubsan_selftest tables_selftest bp_self
           ud_selftest de_selftest pf_selftest gp_selftest selector_selftest pmm_exhaust pmm_runs pmm_double_free
 KTESTS += vm_layout vm_mapping text_selftest nx_selftest guard_selftest df_selftest
 KTESTS += heap_stress heap_contract heap_double_free heap_redzone
+KTESTS += acpi_topology acpi_corrupt
 DEBUG_TESTS := ubsan_selftest pmm_double_free heap_double_free heap_redzone
 $(foreach name,$(DEBUG_TESTS),build/ktest/$(name)/kernel.elf): build/debug/kernel.elf
 	@mkdir -p $(@D)
@@ -85,7 +87,7 @@ compdb: $(build/objects)
 	@python3 -c 'import json,sys; print(json.dumps([json.loads(open(f).read().strip().rstrip(",")) for f in sys.argv[1:]],indent=2))' $(addsuffix .json,$^) > build/compile_commands.json
 	@ln -sfn build/compile_commands.json compile_commands.json
 format-check:
-	$(FORMAT) --dry-run --Werror $(SOURCES) kernel/mm/*.h kernel/include/*.h kernel/arch/x86_64/*.h tests/host/*.c
+	$(FORMAT) --dry-run --Werror $(SOURCES) kernel/acpi/*.h kernel/mm/*.h kernel/include/*.h kernel/arch/x86_64/*.h tests/host/*.c
 run: iso
 	tools/run-qemu run
 run-bios: iso
@@ -106,6 +108,8 @@ test-host: build/chitos.psf
 		extra=""; if [ "$$mode" = debug ]; then extra=-DCHITOS_DEBUG; fi; \
 		$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $$extra -iquote kernel/include -Ithird_party tests/host/slab.c kernel/mm/slab.c -o build/test-slab-$$mode && build/test-slab-$$mode || exit 1; \
 	done
+	$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -iquote kernel/include -Ithird_party tests/host/acpi.c kernel/acpi/parse.c -o build/test-acpi
+	build/test-acpi
 check-elf: all
 	$(READELF) -lW build/kernel.elf
 	$(OBJDUMP) -d build/kernel.elf > build/kernel.dis

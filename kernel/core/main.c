@@ -1,3 +1,4 @@
+#include "acpi.h"
 #include "boot.h"
 #include "console.h"
 #include "cpu.h"
@@ -61,9 +62,10 @@ static _Noreturn void vm_online(void)
     kfree(probe);
     KASSERT(pmm_stats(&physical_memory).free == stats.free);
     kprintf("CHITOS-M6-HEAP-OK\r\n");
-    log_message(INFO, "kernel", "Diagnostics ready");
+    acpi_init();
+    serial_write("Diagnostics ready\r\n");
     ktest_select(command_line);
-    kprintf("\r\nSystem halted.  No input expected.\r\n");
+    kprintf("System halted.  No input expected.\r\n");
     halt();
 }
 
@@ -110,7 +112,7 @@ _Noreturn void kmain(void)
     console_color(0x5de4be);
     kprintf("ChitOS    /    KERNEL DIAGNOSTICS\r\n\r\n");
     console_color(0xe4edfc);
-    kprintf("ChitOS M6 build=%s\r\nfirmware=%s loader=%s %s\r\n"
+    kprintf("ChitOS M7 build=%s\r\nfirmware=%s loader=%s %s\r\n"
             "memmap=%lu hhdm=0x%lx framebuffer=%lux%lu\r\n",
             CHITOS_BUILD_ID, firmware, loader->name, loader->version, memmap.response->entry_count,
             hhdm.response->offset, display->width, display->height);
