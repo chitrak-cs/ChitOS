@@ -99,3 +99,10 @@ void irq_restore(bool enabled)
     if (enabled)
         __asm__ volatile("sti; nop" : : : "memory");
 }
+
+// Intel SDM Vol. 2, STI and HLT. The STI interrupt shadow covers HLT.
+// No arguments or clobbered registers. IF clear on entry, set on return.
+void idle_until_interrupt(void)
+{
+    __asm__ volatile("sti; hlt" ::: "memory");
+}

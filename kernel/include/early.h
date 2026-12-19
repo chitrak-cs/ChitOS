@@ -12,3 +12,5 @@ bool interrupts_enabled(void);
 bool irq_save(void);
 // Pair with irq_save while IF is still clear. Only IRQ setup may enable initially.
 void irq_restore(bool enabled);
+// Caller checked for work with IF clear. Returns with IF set after wakeup.
+void idle_until_interrupt(void);
