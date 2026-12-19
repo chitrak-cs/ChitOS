@@ -25,5 +25,6 @@ struct ktest {
     static const struct ktest record_##fn                                                          \
         __attribute__((used, section(".ktest"), aligned(8))) = {#fn, area, fn, expected};          \
     static void fn(void)
+void ktest_shell(const char *name);
 void ktest_select(const char *cmdline);
 extern const struct ktest *running_test;

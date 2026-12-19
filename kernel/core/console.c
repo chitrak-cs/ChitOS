@@ -89,7 +89,10 @@ void console_write(const char *text)
         unsigned char c = *text++;
         if (c == '\n')
             newline();
-        else if (c == '\r')
+        else if (c == '\b') {
+            if (screen.col)
+                --screen.col;
+        } else if (c == '\r')
             screen.col = 0;
         else {
             glyph(screen.col++, screen.row, c);
@@ -136,10 +139,16 @@ bool console_init(struct limine_framebuffer *fb, const uint8_t *font, size_t siz
     screen.top = H * screen.scale;
     screen.columns = fb->width / (W * screen.scale) - 4;
     screen.rows = fb->height / (H * screen.scale) - 2;
+    console_clear();
+    return true;
+}
+
+void console_clear(void)
+{
+    struct limine_framebuffer *fb = &screen.fb;
     screen.row = screen.col = 0;
     screen.paper = native(BG);
     console_color(FG);
     fill(0, 0, fb->width, fb->height, screen.paper);
     fill(0, 0, fb->width, 3 * screen.scale, native(ACCENT));
-    return true;
 }

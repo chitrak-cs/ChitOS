@@ -179,7 +179,7 @@ def classify(folder, child, elf, firmware, deadline):
     symbols = sp.check_output([NM, elf], timeout=3)
     address = re.search(rb"^([0-9a-f]+) T chitos_halted$", symbols, re.M)[1]
     expected_id = Path("build/id.h").read_text().split('"')[1]
-    banner = (rf"ChitOS M9 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
+    banner = (rf"ChitOS M10 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
               rf"memmap=[1-9]\d* hhdm=0x[0-9a-f]+ framebuffer=[1-9]\d*x[1-9]\d*\n{MARKER}\n")
     while time.monotonic() < deadline:
         result = child.poll()
@@ -513,8 +513,8 @@ def suite(mode, timeout):
     return int(any(r["result"] != "PASS" for r in results))
 
 
-def interactive(mode, bios, headless):
-    base = Path("build/debug" if mode == "debug" else "build")
+def interactive(mode, bios, headless, shell):
+    base = Path("build/debug" if mode == "debug" else "build/shell" if shell else "build")
     folder = Path(tempfile.mkdtemp(prefix="session-", dir="build")).relative_to(Path.cwd())
     args = guest_command(folder, base / "chitos.iso", "BIOS" if bios else "UEFI", "max")
     args += ["-serial", "stdio", "-monitor", f"unix:{folder}/monitor.sock,server=on,wait=off"]
@@ -534,6 +534,7 @@ def interactive(mode, bios, headless):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["test", "negative", "broken", "debug", "run", "ktest"])
+    parser.add_argument("--shell", action="store_true")
     parser.add_argument("--bios", action="store_true")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--timeout", type=int, default=20)
@@ -542,6 +543,6 @@ if __name__ == "__main__":
     try:
         if options.mode in ("test", "negative", "broken", "ktest"):
             sys.exit(suite(options.mode, options.timeout))
-        sys.exit(interactive(options.mode, options.bios, options.headless))
+        sys.exit(interactive(options.mode, options.bios, options.headless, options.shell))
     except KeyboardInterrupt:
         sys.exit(130)

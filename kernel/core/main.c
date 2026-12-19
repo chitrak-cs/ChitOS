@@ -7,6 +7,7 @@
 #include "heap.h"
 #include "interrupt.h"
 #include "irq.h"
+#include "kshell.h"
 #include "ktime.h"
 #include "log.h"
 #include "paging.h"
@@ -69,6 +70,7 @@ static _Noreturn void vm_online(void)
     time_init();
     serial_write("Diagnostics ready\r\n");
     ktest_select(command_line);
+    kshell_start(command_line);
     kprintf("System halted.  No input expected.");
     serial_write("\r\n");
     halt();
@@ -117,7 +119,7 @@ _Noreturn void kmain(void)
     console_color(0x5de4be);
     kprintf("ChitOS    /    KERNEL DIAGNOSTICS\r\n");
     console_color(0xe4edfc);
-    kprintf("ChitOS M9 build=%s\r\nfirmware=%s loader=%s %s\r\n"
+    kprintf("ChitOS M10 build=%s\r\nfirmware=%s loader=%s %s\r\n"
             "memmap=%lu hhdm=0x%lx framebuffer=%lux%lu\r\n",
             CHITOS_BUILD_ID, firmware, loader->name, loader->version, memmap.response->entry_count,
             hhdm.response->offset, display->width, display->height);

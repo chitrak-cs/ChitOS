@@ -228,6 +228,16 @@ int irq_unmask(struct irq_source source)
     return change_mask(source, false);
 }
 
+bool irq_at(size_t index, struct irq_stats *out)
+{
+    if (index >= layout.count || !out)
+        return false;
+    bool enabled = irq_save();
+    *out = lines[index].stats;
+    irq_restore(enabled);
+    return true;
+}
+
 int irq_query(struct irq_source source, struct irq_stats *out)
 {
     if (!out)
@@ -235,9 +245,7 @@ int irq_query(struct irq_source source, struct irq_stats *out)
     int i = resolve(source);
     if (i < 0)
         return i;
-    bool enabled = irq_save();
-    *out = lines[i].stats;
-    irq_restore(enabled);
+    KASSERT(irq_at(i, out));
     return 0;
 }
 

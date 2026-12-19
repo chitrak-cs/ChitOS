@@ -38,6 +38,7 @@ int irq_request(struct irq_source source, irq_handler handler, unsigned flags, c
 int irq_free(struct irq_source source, void *context);
 int irq_mask(struct irq_source source);
 int irq_unmask(struct irq_source source);
+bool irq_at(size_t index, struct irq_stats *out);
 int irq_query(struct irq_source source, struct irq_stats *out);
 
 struct irq_totals {

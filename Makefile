@@ -14,6 +14,7 @@ SOURCES += kernel/arch/x86_64/irq_tests.c
 SOURCES += kernel/time/clock.c kernel/time/rtc.c kernel/time/timers.c kernel/arch/x86_64/time.c
 SOURCES += kernel/arch/x86_64/time_tests.c
 SOURCES += kernel/arch/x86_64/input.c kernel/input/keys.c kernel/input/queue.c
+SOURCES += kernel/core/kshell.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -95,10 +96,17 @@ compdb: $(build/objects)
 	@ln -sfn build/compile_commands.json compile_commands.json
 format-check:
 	$(FORMAT) --dry-run --Werror $(SOURCES) kernel/acpi/*.h kernel/time/*.h kernel/input/*.h kernel/mm/*.h kernel/include/*.h kernel/arch/x86_64/*.h tests/host/*.c
-run: iso
-	tools/run-qemu run
-run-bios: iso
-	tools/run-qemu run --bios
+.PHONY: shell-iso
+shell-iso: build/shell/chitos.iso
+build/shell/kernel.elf: build/kernel.elf
+	@mkdir -p $(@D)
+	cp $< $@
+build/shell/chitos.iso: build/shell/kernel.elf boot/limine.conf $(LOADER)/version tools/make-iso LICENSE third_party/spleen/LICENSE
+	XORRISO=$(XORRISO) tools/make-iso $(@D) --shell
+run: shell-iso
+	tools/run-qemu run --shell
+run-bios: shell-iso
+	tools/run-qemu run --shell --bios
 debug: build/debug/chitos.iso
 	tools/run-qemu debug
 test-host: build/chitos.psf

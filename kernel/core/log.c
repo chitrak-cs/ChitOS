@@ -57,6 +57,20 @@ void log_dump(sink_fn sink)
     unlock(enabled);
 }
 
+// One foreground consumer. Copy under the lock and replay outside it so a
+// slow display does not stall receive IRQs or feed the history back into itself.
+void log_replay(void)
+{
+    static char snapshot[sizeof(history) + 1];
+    bool enabled = lock();
+    for (size_t i = 0; i < count; ++i)
+        snapshot[i] = history[(head + sizeof(history) - count + i) % sizeof(history)];
+    snapshot[count] = 0;
+    unlock(enabled);
+    for (unsigned i = 0; i < nsinks; ++i)
+        sinks[i](snapshot);
+}
+
 struct chunk {
     char text[128];
     size_t n;
