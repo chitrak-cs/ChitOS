@@ -1,22 +1,8 @@
 #include "early.h"
-#include <stdint.h>
+#include "io.h"
 
 // QEMU PC COM1. TI PC16550D, Register Set, Divisor Latch, LCR and LSR tables.
 enum { COM1 = 0x3f8, LCR = 3, LSR = 5, DLAB = 0x80, THRE = 0x20, FORMAT_8N1 = 3 };
-
-// Intel SDM vol. 2, IN and OUT. AL carries data, DX the port.
-// The compiler barrier keeps memory operations ordered across port accesses.
-static inline void out8(uint16_t port, uint8_t byte)
-{
-    __asm__ volatile("outb %0, %1" : : "a"(byte), "Nd"(port) : "memory");
-}
-
-static inline uint8_t in8(uint16_t port)
-{
-    uint8_t byte;
-    __asm__ volatile("inb %1, %0" : "=a"(byte) : "Nd"(port) : "memory");
-    return byte;
-}
 
 void debug_write(const char *text)
 {
@@ -78,4 +64,38 @@ _Noreturn void test_exit(unsigned code)
 void disable_interrupts(void)
 {
     __asm__ volatile("cli" : : : "memory");
+}
+
+uint64_t read_msr(unsigned reg)
+{
+    uint32_t lo, hi;
+    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(reg) : "memory");
+    return ((uint64_t)hi << 32) | lo;
+}
+
+void write_msr(unsigned reg, uint64_t value)
+{
+    __asm__ volatile("wrmsr" : : "c"(reg), "a"((uint32_t)value), "d"(value >> 32) : "memory");
+}
+
+// Save just IF. Each push/pop pair restores RSP and the compiler barriers
+// keep accesses to interrupt-owned state inside the critical section.
+bool interrupts_enabled(void)
+{
+    uintptr_t flags;
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
+    return (flags & (1u << 9)) != 0;
+}
+
+bool irq_save(void)
+{
+    bool enabled = interrupts_enabled();
+    disable_interrupts();
+    return enabled;
+}
+
+void irq_restore(bool enabled)
+{
+    if (enabled)
+        __asm__ volatile("sti; nop" : : : "memory");
 }

@@ -45,6 +45,8 @@ void ktest_select(const char *cmdline)
                 continue;
             running_test = test;
             log_message(INFO, test->subsystem, "running %s", test->name);
+            // Each test starts with IF clear. IRQ tests opt back in.
+            disable_interrupts();
             test->run();
             if (test->expects_panic) {
                 kprintf("KTEST %s FAIL returned\r\nKTEST-SUMMARY passed=0 failed=1\r\n",

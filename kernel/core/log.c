@@ -1,7 +1,8 @@
 #include "log.h"
+#include "early.h"
 #include "format.h"
 
-// Boot only, IF clear. The lock protects the sink list and history. Panic
+// Disable interrupts before taking the lock. The lock protects the sink list and history. Panic
 // bypasses it so faults inside a sink cannot deadlock on normal log output.
 static char history[4096];
 static size_t head, count;
@@ -9,40 +10,43 @@ static sink_fn sinks[3];
 static unsigned nsinks;
 static bool busy;
 
-static void lock(void)
+static bool lock(void)
 {
+    bool enabled = irq_save();
     while (__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) {
     }
+    return enabled;
 }
 
-static void unlock(void)
+static void unlock(bool enabled)
 {
     __atomic_clear(&busy, __ATOMIC_RELEASE);
+    irq_restore(enabled);
 }
 
 bool log_register(sink_fn sink)
 {
     if (!sink)
         return false;
-    lock();
+    bool enabled = lock();
     bool ok = nsinks < sizeof(sinks) / sizeof(sinks[0]);
     for (unsigned i = 0; i < nsinks; i++)
         if (sinks[i] == sink)
             ok = false;
     if (ok)
         sinks[nsinks++] = sink;
-    unlock();
+    unlock(enabled);
     return ok;
 }
 
 void log_dump(sink_fn sink)
 {
-    lock();
+    bool enabled = lock();
     for (size_t i = 0; i < count; i++) {
         char s[] = {history[(head + sizeof(history) - count + i) % sizeof(history)], 0};
         sink(s);
     }
-    unlock();
+    unlock(enabled);
 }
 
 struct chunk {
@@ -94,9 +98,9 @@ void kprintf(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    lock();
+    bool enabled = lock();
     send(false, fmt, ap);
-    unlock();
+    unlock(enabled);
     va_end(ap);
 }
 
@@ -105,11 +109,11 @@ void log_message(enum level level, const char *tag, const char *fmt, ...)
     static const char *const labels[] = {"DEBUG", "INFO", "WARN", "ERROR"};
     va_list ap;
     va_start(ap, fmt);
-    lock();
+    bool enabled = lock();
     write_locked("[--.---] %-5s  %-8s  ", labels[level], tag);
     send(false, fmt, ap);
     write_locked("\r\n");
-    unlock();
+    unlock(enabled);
     va_end(ap);
 }
 

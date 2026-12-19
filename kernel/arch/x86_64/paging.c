@@ -2,6 +2,7 @@
 #include "boot.h"
 #include "cpu.h"
 #include "diag.h"
+#include "io.h"
 #include "pmm.h"
 
 // Intel SDM vol. 3A §§5.5, 5.10.4 and 14.12. PAT[0]=WB, PAT[3]=UC,
@@ -39,18 +40,6 @@ static uintptr_t read_cr0(void)
     uintptr_t cr0;
     __asm__ volatile("mov %%cr0,%0" : "=r"(cr0));
     return cr0;
-}
-
-static uint64_t read_msr(unsigned reg)
-{
-    uint32_t lo, hi;
-    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(reg));
-    return ((uint64_t)hi << 32) | lo;
-}
-
-static void write_msr(unsigned reg, uint64_t value)
-{
-    __asm__ volatile("wrmsr" : : "c"(reg), "a"((uint32_t)value), "d"(value >> 32) : "memory");
 }
 
 phys_addr active_root(void)

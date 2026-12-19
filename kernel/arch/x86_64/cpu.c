@@ -33,6 +33,7 @@ void cpu_detect(void)
             cpu->model |= (id.a >> 12) & 0xf0;
         cpu->stepping = id.a & 15;
         cpu->pge = id.d & (1u << 13);
+        cpu->apic = id.d & (1u << 9);
         cpu->pat = id.d & (1u << 16);
         cpu->tsc = id.d & (1u << 4);
         cpu->sse = id.d & (1u << 25);

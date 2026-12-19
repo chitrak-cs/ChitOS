@@ -9,6 +9,8 @@ SOURCES += kernel/core/boot.c kernel/mm/bootmem.c kernel/mm/pmm.c kernel/mm/pmm_
 SOURCES += kernel/mm/ranges.c kernel/mm/vm.c kernel/arch/x86_64/paging.c kernel/arch/x86_64/vm_tests.c
 SOURCES += kernel/mm/slab.c kernel/mm/heap.c kernel/mm/heap_tests.c
 SOURCES += kernel/acpi/parse.c kernel/acpi/init.c kernel/acpi/tests.c
+SOURCES += kernel/arch/x86_64/lapic.c kernel/arch/x86_64/routes.c kernel/arch/x86_64/irq.c
+SOURCES += kernel/arch/x86_64/irq_tests.c
 FONT ?= chitos
 ifeq ($(FONT),chitos)
 FONT_FILE := build/chitos.psf
@@ -67,6 +69,7 @@ KTESTS := console_selftest panic_selftest ubsan_selftest tables_selftest bp_self
 KTESTS += vm_layout vm_mapping text_selftest nx_selftest guard_selftest df_selftest
 KTESTS += heap_stress heap_contract heap_double_free heap_redzone
 KTESTS += acpi_topology acpi_corrupt
+KTESTS += irq_contract irq_delivery
 DEBUG_TESTS := ubsan_selftest pmm_double_free heap_double_free heap_redzone
 $(foreach name,$(DEBUG_TESTS),build/ktest/$(name)/kernel.elf): build/debug/kernel.elf
 	@mkdir -p $(@D)
@@ -110,6 +113,8 @@ test-host: build/chitos.psf
 	done
 	$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -iquote kernel/include -Ithird_party tests/host/acpi.c kernel/acpi/parse.c -o build/test-acpi
 	build/test-acpi
+	$(CC) -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -iquote kernel/include -iquote kernel/arch/x86_64 -Ithird_party tests/host/irq.c kernel/arch/x86_64/routes.c kernel/arch/x86_64/lapic.c -o build/test-irq
+	build/test-irq
 check-elf: all
 	$(READELF) -lW build/kernel.elf
 	$(OBJDUMP) -d build/kernel.elf > build/kernel.dis

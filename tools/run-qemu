@@ -27,6 +27,7 @@ MARKER = "CHITOS-M1-BOOT-OK"
 VM_MARKER = "CHITOS-M5-VM-OK"
 HEAP_MARKER = "CHITOS-M6-HEAP-OK"
 ACPI_MARKER = "CHITOS-M7-ACPI-OK"
+IRQ_MARKER = "CHITOS-M8-IRQ-OK"
 
 
 def guest_command(folder, image, firmware, cpu, smp=1):
@@ -101,7 +102,8 @@ def verify_display(folder, monitor, deadline, text):
     font = Path("build/chitos.psf" if name == "chitos" else "third_party/spleen/spleen.psf")
     glyphs = font.read_bytes()[32:]
     for row, line in ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (5, text),
-                      (17, VM_MARKER), (18, HEAP_MARKER), (20, ACPI_MARKER)):
+                      (17, VM_MARKER), (18, HEAP_MARKER), (20, ACPI_MARKER),
+                      (21, IRQ_MARKER)):
         for col, c in enumerate(line):
             for y in range(16):
                 bits = glyphs[16 * ord(c) + y]
@@ -176,7 +178,7 @@ def classify(folder, child, elf, firmware, deadline):
     symbols = sp.check_output([NM, elf], timeout=3)
     address = re.search(rb"^([0-9a-f]+) T chitos_halted$", symbols, re.M)[1]
     expected_id = Path("build/id.h").read_text().split('"')[1]
-    banner = (rf"ChitOS M7 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
+    banner = (rf"ChitOS M8 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
               rf"memmap=[1-9]\d* hhdm=0x[0-9a-f]+ framebuffer=[1-9]\d*x[1-9]\d*\n{MARKER}\n")
     while time.monotonic() < deadline:
         result = child.poll()
@@ -244,6 +246,8 @@ FAULTS = {
     "selector_selftest": ("#GP", 13, 0x38, "selector table=GDT index=7 external=0"),
 }
 RETURNS = {
+    "irq_contract": "IRQ spurious=1 eoi=0 IF restored",
+    "irq_delivery": "IRQ COM1 hits=0,1,1,2 eoi=2 nested_spurious=2 idle=0 released=1",
     "acpi_topology": "ACPI topology matches Limine, read-only NX tables verified",
     "acpi_corrupt": "ACPI rejected bad checksum and zero length, original MADT intact",
     "heap_stress": "HEAP seed=0xc41706 steps=100000 range=1..65536",
@@ -323,6 +327,11 @@ def classify_ktest(folder, child, elf, name, firmware, deadline):
     if name in RETURNS:
         ok = (status == 33 and "CHITOS-PANIC" not in output and RETURNS[name] in output and
               f"KTEST {name} PASS\nKTEST-SUMMARY passed=1 failed=0\n" in output)
+        if name == "irq_delivery":
+            # Confirm two hardware entries, each containing one software INT 0xff.
+            trace = read_log(folder / "interrupts.log")
+            events = re.findall(r"v=(34|ff) e=0000 i=([01]) cpl=0 IP=0008:ffffffff8", trace)
+            ok = ok and events == [("34", "0"), ("ff", "1")] * 2
         if name == "heap_stress":
             summary = re.search(r"HEAP allocated=(\d+) verified=(\d+) virtual=(\d+) restored=(\d+)\n", output)
             ok = (ok and summary and f"{RETURNS[name]} baseline={frames}\n" in output and
@@ -366,7 +375,7 @@ def verify_acpi(output, firmware, smp):
         return False
     ids = re.findall(r"^ACPI cpu uid=\d+ apic=(\d+) enabled=1 x2=[01]$", output, re.M)
     tail = (f"ACPI {root} / CPUs={smp} IOAPIC=1 HPET=1 MCFG=1\n"
-            f"{ACPI_MARKER}\nDiagnostics ready\n")
+            f"{ACPI_MARKER}\n")
     return (len(ids) == len(set(ids)) == smp and
             output.count("ACPI ioapic ") == 1 and " address=0xfec00000 gsi_base=0\n" in output and
             output.count("ACPI override bus=0 irq=0 ") == 1 and
@@ -375,6 +384,17 @@ def verify_acpi(output, firmware, smp):
             "ACPI HPET base=0xfed00000 " in output and
             re.search(r"ACPI ECAM base=0x[1-9a-f][0-9a-f]* segment=0 buses=0-255\n", output) is not None and
             output.count(ACPI_MARKER) == 1 and tail in output[summary.end():])
+
+
+def verify_irq(output):
+    feature = re.search(r"nx=1 x2apic=([01]) ", output)
+    if not feature or output.count(IRQ_MARKER) != 1:
+        return False
+    mode = "x2apic" if feature[1] == "1" else "xapic"
+    return bool(re.search(
+        rf"{ACPI_MARKER}\nIRQ ioapic=0 version=0x[1-9a-f][0-9a-f] base=0 pins=24\n"
+        rf"IRQ pic=0x20/0x28 mask=0xffff mode={mode} id=0 masked=24 IF=1\n"
+        rf"{IRQ_MARKER}  /  APIC=0 pins=24 masked IF=1\nDiagnostics ready\n", output))
 
 
 def test_case(root, label, firmware, cpu, variant, timeout, smp=1):
@@ -388,7 +408,7 @@ def test_case(root, label, firmware, cpu, variant, timeout, smp=1):
         args = guest_command(folder, image, firmware, cpu, smp)
         args += ["-display", "none", "-serial", f"file:{folder}/serial.log",
                  "-monitor", f"unix:{folder}/monitor.sock,server=on,wait=off"]
-        if variant.endswith("/df_selftest"):
+        if variant.endswith(("/df_selftest", "/irq_delivery")):
             args += ["-d", "int,cpu_reset", "-D", f"{folder}/interrupts.log"]
         if label == "gdb":
             args += ["-S", "-gdb", f"unix:{folder}/gdb.sock,server=on,wait=off"]
@@ -402,7 +422,8 @@ def test_case(root, label, firmware, cpu, variant, timeout, smp=1):
             else:
                 result = classify(folder, child, elf, firmware, deadline)
         if result == "PASS" and label != "gdb":
-            if not verify_acpi(read_log(folder / "serial.log"), firmware, smp):
+            output = read_log(folder / "serial.log")
+            if not verify_acpi(output, firmware, smp) or not verify_irq(output):
                 result = "FAIL"
     except (TimeoutError, sp.TimeoutExpired):
         result = "TIMEOUT"
@@ -440,8 +461,9 @@ def suite(mode, timeout):
     if mode == "ktest":
         for fw in ("BIOS", "UEFI"):
             for cpu in ("max", "qemu64"):
-                label = f"acpi_topology-{fw.lower()}-{cpu}-smp4"
-                results.append(test_case(root, label, fw, cpu, "ktest/acpi_topology", timeout, 4))
+                for name in ("acpi_topology", "irq_delivery"):
+                    label = f"{name}-{fw.lower()}-{cpu}-smp4"
+                    results.append(test_case(root, label, fw, cpu, "ktest/" + name, timeout, 4))
     (root / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
     if mode == "negative":
         # The classifier must see a known kernel halt and no success marker.

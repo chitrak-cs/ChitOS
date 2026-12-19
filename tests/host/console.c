@@ -1,14 +1,30 @@
 #include "console.h"
+#include "early.h"
 #include "log.h"
 #include <assert.h>
 #include <limine.h>
 #include <stdio.h>
 #include <string.h>
 
+static bool enabled = true;
+bool irq_save(void)
+{
+    bool old = enabled;
+    enabled = false;
+    return old;
+}
+
+void irq_restore(bool old)
+{
+    assert(!enabled);
+    enabled = old;
+}
+
 static char saved[4097];
 static size_t copied;
 static void collect(const char *text)
 {
+    assert(!enabled);
     while (*text) {
         assert(copied < sizeof(saved) - 1);
         saved[copied++] = *text++;
@@ -76,6 +92,10 @@ int main(void)
     assert(log_register(collect) && !log_register(collect));
     log_message(ERROR, "io", "value=%d", -99);
     assert(strstr(saved, "ERROR") && strstr(saved, "value=-99"));
+    assert(enabled);
+    enabled = false;
+    kprintf("disabled");
+    assert(!enabled);
     puts("PASS  console scrolling, RGB layout, pitch, invalid inputs, ring wrap and sink "
          "registration");
 }
