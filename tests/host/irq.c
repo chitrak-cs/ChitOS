@@ -132,6 +132,16 @@ static void x2apic(void)
         assert(!lapic_in_service(v) && lapic_pending(v));
         msrs[0x820 + slot] = 0;
     }
+    lapic_measure_start();
+    assert(msrs[0x83e] == 3 && msrs[0x838] == UINT32_MAX);
+    msrs[0x839] = UINT32_MAX - 123;
+    assert(lapic_measure_stop() == 123 && !msrs[0x838]);
+    lapic_periodic(62500);
+    assert(msrs[0x838] == 62500 && msrs[0x832] == 0x200f0);
+    lapic_timer_mask(true);
+    assert(msrs[0x832] == 0x300f0);
+    lapic_timer_mask(false);
+    assert(msrs[0x832] == 0x200f0);
     lapic_eoi();
     assert(eois == 1);
     assert(lapic_start(0xfee00000) == 0x1234);

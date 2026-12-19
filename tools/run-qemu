@@ -28,11 +28,12 @@ VM_MARKER = "CHITOS-M5-VM-OK"
 HEAP_MARKER = "CHITOS-M6-HEAP-OK"
 ACPI_MARKER = "CHITOS-M7-ACPI-OK"
 IRQ_MARKER = "CHITOS-M8-IRQ-OK"
+TIME_MARKER = "CHITOS-M9-TIME-OK"
 
 
 def guest_command(folder, image, firmware, cpu, smp=1):
     args = [QEMU, "-machine", "q35,accel=tcg", "-cpu", cpu, "-smp", str(smp),
-            "-m", "512M", "-nic", "none", "-no-reboot", "-boot", "d", "-cdrom", str(image),
+            "-m", "512M", "-rtc", "base=utc,clock=host", "-nic", "none", "-no-reboot", "-boot", "d", "-cdrom", str(image),
             "-debugcon", f"file:{folder}/debugcon.log", "-device", "isa-debug-exit,iobase=0xf4,iosize=4"]
     if firmware == "UEFI":
         variables = folder / "vars.fd"
@@ -101,9 +102,9 @@ def verify_display(folder, monitor, deadline, text):
     name = Path("build/id.h").read_text().split('"')[3]
     font = Path("build/chitos.psf" if name == "chitos" else "third_party/spleen/spleen.psf")
     glyphs = font.read_bytes()[32:]
-    for row, line in ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (5, text),
-                      (17, VM_MARKER), (18, HEAP_MARKER), (20, ACPI_MARKER),
-                      (21, IRQ_MARKER)):
+    for row, line in ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (4, text),
+                      (15, VM_MARKER), (16, HEAP_MARKER), (18, ACPI_MARKER),
+                      (19, IRQ_MARKER), (21, TIME_MARKER)):
         for col, c in enumerate(line):
             for y in range(16):
                 bits = glyphs[16 * ord(c) + y]
@@ -178,7 +179,7 @@ def classify(folder, child, elf, firmware, deadline):
     symbols = sp.check_output([NM, elf], timeout=3)
     address = re.search(rb"^([0-9a-f]+) T chitos_halted$", symbols, re.M)[1]
     expected_id = Path("build/id.h").read_text().split('"')[1]
-    banner = (rf"ChitOS M8 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
+    banner = (rf"ChitOS M9 build={re.escape(expected_id)}\nfirmware={firmware} loader=Limine [^\n]+\n"
               rf"memmap=[1-9]\d* hhdm=0x[0-9a-f]+ framebuffer=[1-9]\d*x[1-9]\d*\n{MARKER}\n")
     while time.monotonic() < deadline:
         result = child.poll()
@@ -246,6 +247,8 @@ FAULTS = {
     "selector_selftest": ("#GP", 13, 0x38, "selector table=GDT index=7 external=0"),
 }
 RETURNS = {
+    "time_ticks": "elapsed_ns=",
+    "time_callbacks": "TIME callbacks FIFO=121 cancelled=1 rearmed=1 IF=0",
     "irq_contract": "IRQ spurious=1 eoi=0 IF restored",
     "irq_delivery": "IRQ COM1 hits=0,1,1,2 eoi=2 nested_spurious=2 idle=0 released=1",
     "acpi_topology": "ACPI topology matches Limine, read-only NX tables verified",
@@ -327,6 +330,12 @@ def classify_ktest(folder, child, elf, name, firmware, deadline):
     if name in RETURNS:
         ok = (status == 33 and "CHITOS-PANIC" not in output and RETURNS[name] in output and
               f"KTEST {name} PASS\nKTEST-SUMMARY passed=1 failed=0\n" in output)
+        if name == "time_ticks":
+            sample = re.search(r"elapsed_ns=(\d+) ticks=(\d+) masked=0 resumed=([1-9]\d*)\n", output)
+            events = re.findall(r"v=f0 e=0000 i=0 cpl=0 IP=0008:ffffffff8",
+                                read_log(folder / "interrupts.log"))
+            ok = (ok and sample and 1_000_000_000 <= int(sample[1]) <= 1_100_000_000 and
+                  700 <= int(sample[2]) <= 1300 and len(events) >= int(sample[2]) + int(sample[3]))
         if name == "irq_delivery":
             # Confirm two hardware entries, each containing one software INT 0xff.
             trace = read_log(folder / "interrupts.log")
@@ -366,7 +375,7 @@ def classify_ktest(folder, child, elf, name, firmware, deadline):
     return "PANIC" if "CHITOS-PANIC" in output else "FAIL"
 
 
-def verify_acpi(output, firmware, smp):
+def verify_acpi(output, firmware, smp, hpet=True):
     root = "XSDT" if firmware == "UEFI" else "RSDT"
     header = (rf"{HEAP_MARKER}\nACPI revision=(\d+) root={root} tables=[1-9]\d* "
               rf"lapic=0xfee00000 records={smp} enabled={smp} ioapics=1 ")
@@ -374,14 +383,14 @@ def verify_acpi(output, firmware, smp):
     if not summary or (int(summary[1]) >= 2) != (root == "XSDT"):
         return False
     ids = re.findall(r"^ACPI cpu uid=\d+ apic=(\d+) enabled=1 x2=[01]$", output, re.M)
-    tail = (f"ACPI {root} / CPUs={smp} IOAPIC=1 HPET=1 MCFG=1\n"
+    tail = (f"ACPI {root} / CPUs={smp} IOAPIC=1 HPET={int(hpet)} MCFG=1\n"
             f"{ACPI_MARKER}\n")
     return (len(ids) == len(set(ids)) == smp and
             output.count("ACPI ioapic ") == 1 and " address=0xfec00000 gsi_base=0\n" in output and
             output.count("ACPI override bus=0 irq=0 ") == 1 and
             "ACPI override bus=0 irq=0 gsi=2 flags=" in output and
             "ACPI FADT sci=9 century=0x32 pm_timer=0x608 bits=24 reset=0xcf9 " in output and
-            "ACPI HPET base=0xfed00000 " in output and
+            ("ACPI HPET base=0xfed00000 " if hpet else "ACPI HPET base=0x0 ") in output and
             re.search(r"ACPI ECAM base=0x[1-9a-f][0-9a-f]* segment=0 buses=0-255\n", output) is not None and
             output.count(ACPI_MARKER) == 1 and tail in output[summary.end():])
 
@@ -394,10 +403,32 @@ def verify_irq(output):
     return bool(re.search(
         rf"{ACPI_MARKER}\nIRQ ioapic=0 version=0x[1-9a-f][0-9a-f] base=0 pins=24\n"
         rf"IRQ pic=0x20/0x28 mask=0xffff mode={mode} id=0 masked=24 IF=1\n"
-        rf"{IRQ_MARKER}  /  APIC=0 pins=24 masked IF=1\nDiagnostics ready\n", output))
+        rf"{IRQ_MARKER}  /  APIC=0 pins=24 masked IF=1\nTIME reference=", output))
 
 
-def test_case(root, label, firmware, cpu, variant, timeout, smp=1):
+def verify_time(output, hpet, start, end):
+    reference = "HPET" if hpet else "PIT"
+    feature = re.search(r"tsc=([01]) invariant=([01]) ", output)
+    if not feature or output.count(TIME_MARKER) != 1:
+        return False
+    source = "TSC" if feature.groups() == ("1", "1") else reference
+    report = re.search(
+        rf"TIME reference={reference} source={source} tsc_hz=(\d+) lapic_div=16 reload=[1-9]\d* target=1000\n"
+        rf"\[(\d+\.\d{{3}})\] INFO +rtc +(\d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d) UTC\n"
+        rf"{TIME_MARKER}  /  {source} \+ LAPIC 1000 Hz\nDiagnostics ready\n", output)
+    if not report or (feature[1] == "1" and not int(report[1])):
+        return False
+    try:
+        utc = datetime.strptime(report[3], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return False
+    # The RTC has one-second precision. Include the whole boot interval across midnight.
+    stamps = [float(x) for x in re.findall(r"^\[(\d+\.\d{3})\] ", output, re.M)]
+    return (start - 2 <= utc.timestamp() <= end + 2 and float(report[2]) >= 0.030 and
+            stamps == sorted(stamps) and "[--.---]" not in output[report.start():])
+
+
+def test_case(root, label, firmware, cpu, variant, timeout, smp=1, hpet=True):
     folder = root / label
     folder.mkdir(mode=0o700)
     base = Path("build") / variant
@@ -406,9 +437,12 @@ def test_case(root, label, firmware, cpu, variant, timeout, smp=1):
     deadline = start + timeout
     try:
         args = guest_command(folder, image, firmware, cpu, smp)
+        if not hpet:
+            args[args.index("-machine") + 1] += ",hpet=off"
+        utc_start = time.time()
         args += ["-display", "none", "-serial", f"file:{folder}/serial.log",
                  "-monitor", f"unix:{folder}/monitor.sock,server=on,wait=off"]
-        if variant.endswith(("/df_selftest", "/irq_delivery")):
+        if variant.endswith(("/df_selftest", "/irq_delivery", "/time_ticks")):
             args += ["-d", "int,cpu_reset", "-D", f"{folder}/interrupts.log"]
         if label == "gdb":
             args += ["-S", "-gdb", f"unix:{folder}/gdb.sock,server=on,wait=off"]
@@ -423,7 +457,8 @@ def test_case(root, label, firmware, cpu, variant, timeout, smp=1):
                 result = classify(folder, child, elf, firmware, deadline)
         if result == "PASS" and label != "gdb":
             output = read_log(folder / "serial.log")
-            if not verify_acpi(output, firmware, smp) or not verify_irq(output):
+            if (not verify_acpi(output, firmware, smp, hpet) or not verify_irq(output) or
+                    not verify_time(output, hpet, utc_start, time.time())):
                 result = "FAIL"
     except (TimeoutError, sp.TimeoutExpired):
         result = "TIMEOUT"
@@ -464,6 +499,8 @@ def suite(mode, timeout):
                 for name in ("acpi_topology", "irq_delivery"):
                     label = f"{name}-{fw.lower()}-{cpu}-smp4"
                     results.append(test_case(root, label, fw, cpu, "ktest/" + name, timeout, 4))
+            results.append(test_case(root, f"time_ticks-{fw.lower()}-max-pit", fw, "max",
+                                     "ktest/time_ticks", timeout, hpet=False))
     (root / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
     if mode == "negative":
         # The classifier must see a known kernel halt and no success marker.

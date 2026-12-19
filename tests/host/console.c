@@ -20,6 +20,12 @@ void irq_restore(bool old)
     enabled = old;
 }
 
+static uint64_t test_timestamp(void)
+{
+    assert(!enabled);
+    return 123004;
+}
+
 static char saved[4097];
 static size_t copied;
 static void collect(const char *text)
@@ -93,6 +99,9 @@ int main(void)
     log_message(ERROR, "io", "value=%d", -99);
     assert(strstr(saved, "ERROR") && strstr(saved, "value=-99"));
     assert(enabled);
+    log_set_clock(test_timestamp);
+    log_message(INFO, "time", "active");
+    assert(strstr(saved, "[123.004] INFO"));
     enabled = false;
     kprintf("disabled");
     assert(!enabled);

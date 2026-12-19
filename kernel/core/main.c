@@ -7,6 +7,7 @@
 #include "heap.h"
 #include "interrupt.h"
 #include "irq.h"
+#include "ktime.h"
 #include "log.h"
 #include "paging.h"
 #include "pmm.h"
@@ -65,6 +66,7 @@ static _Noreturn void vm_online(void)
     kprintf("CHITOS-M6-HEAP-OK\r\n");
     acpi_init();
     irq_init();
+    time_init();
     serial_write("Diagnostics ready\r\n");
     ktest_select(command_line);
     kprintf("System halted.  No input expected.");
@@ -113,14 +115,14 @@ _Noreturn void kmain(void)
     log_register(console_write);
     panic_init((uintptr_t)__builtin_frame_address(0) + 16);
     console_color(0x5de4be);
-    kprintf("ChitOS    /    KERNEL DIAGNOSTICS\r\n\r\n");
+    kprintf("ChitOS    /    KERNEL DIAGNOSTICS\r\n");
     console_color(0xe4edfc);
-    kprintf("ChitOS M8 build=%s\r\nfirmware=%s loader=%s %s\r\n"
+    kprintf("ChitOS M9 build=%s\r\nfirmware=%s loader=%s %s\r\n"
             "memmap=%lu hhdm=0x%lx framebuffer=%lux%lu\r\n",
             CHITOS_BUILD_ID, firmware, loader->name, loader->version, memmap.response->entry_count,
             hhdm.response->offset, display->width, display->height);
     console_color(0x5de4be);
-    kprintf("CHITOS-M1-BOOT-OK\r\n\r\n");
+    kprintf("CHITOS-M1-BOOT-OK\r\n");
     console_color(0x9cb8dd);
     cpu_detect();
     interrupt_init();

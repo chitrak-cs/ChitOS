@@ -25,7 +25,10 @@ enum {
     LINT0 = 0x35,
     LINT1 = 0x36,
     ERROR_LVT = 0x37,
-    INITIAL_COUNT = 0x38
+    INITIAL_COUNT = 0x38,
+    CURRENT_COUNT = 0x39,
+    DIVIDE = 0x3e,
+    PERIODIC = 1u << 17
 };
 static virt_addr mmio;
 
@@ -103,4 +106,37 @@ uint32_t lapic_start(uint64_t address)
     KASSERT((load(TIMER) & load(LINT0) & load(LINT1) & APIC_MASK) && load(TPR) == 0);
     uint32_t id = load(ID);
     return boot_cpu.x2apic ? id : id >> 24;
+}
+
+// Intel SDM Vol. 3A §13.5.4. Use the same /16 divider in both modes.
+// Stop a countdown before changing modes. Loading the initial count starts it.
+void lapic_measure_start(void)
+{
+    store(INITIAL_COUNT, 0);
+    store(TIMER, APIC_MASK | LAPIC_TIMER);
+    store(DIVIDE, 3);
+    store(INITIAL_COUNT, UINT32_MAX);
+}
+
+uint32_t lapic_measure_stop(void)
+{
+    uint32_t remaining = load(CURRENT_COUNT);
+    store(INITIAL_COUNT, 0);
+    return UINT32_MAX - remaining;
+}
+
+void lapic_timer_mask(bool masked)
+{
+    uint32_t value = PERIODIC | LAPIC_TIMER | (masked ? APIC_MASK : 0);
+    store(TIMER, value);
+    KASSERT((load(TIMER) & 0x700ff) == value);
+}
+
+void lapic_periodic(uint32_t count)
+{
+    KASSERT(count);
+    store(INITIAL_COUNT, 0);
+    store(DIVIDE, 3);
+    lapic_timer_mask(false);
+    store(INITIAL_COUNT, count);
 }

@@ -9,6 +9,7 @@ static size_t head, count;
 static sink_fn sinks[3];
 static unsigned nsinks;
 static bool busy;
+static uint64_t (*timestamp_ms)(void);
 
 static bool lock(void)
 {
@@ -22,6 +23,13 @@ static void unlock(bool enabled)
 {
     __atomic_clear(&busy, __ATOMIC_RELEASE);
     irq_restore(enabled);
+}
+
+void log_set_clock(uint64_t (*read_ms)(void))
+{
+    bool enabled = lock();
+    timestamp_ms = read_ms;
+    unlock(enabled);
 }
 
 bool log_register(sink_fn sink)
@@ -110,7 +118,13 @@ void log_message(enum level level, const char *tag, const char *fmt, ...)
     va_list ap;
     va_start(ap, fmt);
     bool enabled = lock();
-    write_locked("[--.---] %-5s  %-8s  ", labels[level], tag);
+    if (timestamp_ms) {
+        uint64_t ms = timestamp_ms();
+        write_locked("[%02lu.%03lu] ", ms / 1000, ms % 1000);
+    } else {
+        write_locked("[--.---] ");
+    }
+    write_locked("%-5s  %-8s  ", labels[level], tag);
     send(false, fmt, ap);
     write_locked("\r\n");
     unlock(enabled);

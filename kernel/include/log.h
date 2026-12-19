@@ -1,6 +1,9 @@
 #pragma once
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stdint.h>
+
+void log_set_clock(uint64_t (*read_ms)(void));
 
 enum level { DEBUG, INFO, WARN, ERROR };
 typedef void (*sink_fn)(const char *text);
