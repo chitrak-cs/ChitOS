@@ -22,7 +22,8 @@ The user data descriptor precedes user code for the future SYSRET selector calcu
 | 0x00–0x1f | Architectural exceptions, NMI and reserved slots |
 | 0x20–0x2f | Reserved for the legacy PIC |
 | 0x30–0xef | Device vectors in I/O APIC discovery and pin order |
-| 0xf0–0xfd | Reserved for local interrupts and IPIs |
+| 0xf0 | Bootstrap local APIC periodic timer |
+| 0xf1–0xfd | Reserved for local interrupts and IPIs |
 | 0xfe | Local APIC error |
 | 0xff | Local APIC spurious vector |
 
@@ -51,13 +52,17 @@ Each emergency stack uses 16 KiB of early static storage before M5 switches to [
 
 ## Device interrupts
 
-The [controller setup](../kernel/arch/x86_64/irq.c) runs on the bootstrap processor with IF clear after the IDT, guarded stacks, VM, heap and ACPI catalog are ready. It remaps the two 8259As to 0x20 and 0x28, then masks all 16 inputs. It installs handlers for the spurious and error vectors before enabling the [local APIC](../kernel/arch/x86_64/lapic.c). The local timer, LINT inputs and available optional LVT sources stay masked. The error LVT uses vector 0xfe. The spurious register selects 0xff and leaves EOI broadcasts enabled.
+The [controller setup](../kernel/arch/x86_64/irq.c) runs on the bootstrap processor with IF clear after the IDT, guarded stacks, VM, heap and ACPI catalog are ready. It remaps the two 8259As to 0x20 and 0x28, then masks all 16 inputs. It installs handlers for the spurious and error vectors before enabling the [local APIC](../kernel/arch/x86_64/lapic.c). LINT inputs and optional LVT sources stay masked. The local timer starts masked until M9 installs its handler. The error LVT uses vector 0xfe. The spurious register selects 0xff and leaves EOI broadcasts enabled.
 
 ChitOS requires the APIC hardware enable bit, matching MADT and APIC base addresses, and an integrated local APIC. CPUID leaf 1 ECX bit 21 selects x2APIC. In that mode a register at byte offset `offset` uses MSR `0x800 + offset / 16`. The x2APIC path issues MFENCE and LFENCE before WRMSR to order earlier stores. The xAPIC path maps one uncached page. Each I/O APIC uses a separate uncached page. The [accessors](../kernel/arch/x86_64/io.h) use aligned 32-bit loads and stores with compiler barriers. The bootstrap CPU holds IF clear across each selector and data window pair.
 
 The [route builder](../kernel/arch/x86_64/routes.c) checks the controller ranges and assigns one vector per pin. An explicit ISA override wins over an identity mapping. Reserved polarity and trigger encodings, conflicting routes, overlapping or wrapping GSI ranges and vector exhaustion stop boot. NMI source pins are reserved and stay masked. The current path supports up to 120 pins per controller and 192 in total. It uses fixed delivery and a physical destination equal to the bootstrap APIC ID, which must match Limine and be below 255. The kernel masks each old entry before writing its new high and low halves and verifies the writable fields by reading them back.
 
 After setup, STI permits maskable interrupts. All device pins remain masked until a driver requests one. The final diagnostic halt uses CLI and HLT. Kernel tests enter with IF clear and opt into interrupts explicitly.
+
+### Local timer
+
+The [timer handler](../kernel/arch/x86_64/time.c) owns vector 0xf0 independently of the I/O APIC. The initial count is loaded after programming periodic mode and the divide-by-16 register. Each entry increments the [timer tick counter](../kernel/time/timers.c), samples monotonic time, runs due callbacks with IF clear, then sends one local EOI. The M8 device counters exclude this local vector. Masking the timer leaves the independent counter running. A pending vector may still arrive just after masking.
 
 ### Handler contract
 

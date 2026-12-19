@@ -1,6 +1,6 @@
 # ChitOS roadmap
 
-**M0–M8 have passed.** M9 is next, covering timekeeping, timer interrupts and the real-time clock. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
+**M0–M9 have passed.** M10 is next, covering serial input, the PS/2 keyboard and the kernel debug shell. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
 
 The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md) for reproduction steps.
 
@@ -190,3 +190,26 @@ Both reported SCI 9, century index `0x32`, a 24-bit PM timer at `0x608` and rese
 **Limits.** QEMU 8.2.2 TCG reported x2APIC unavailable even with `-cpu max,+x2apic`. Guest runs used xAPIC MMIO. Host tests exercised the x2APIC setup and register selection with mock MSRs, including ISR and IRR lookups for all 256 vectors. Multiple I/O APICs and active-low overrides used synthetic data. Spurious entries were software-triggered. Secondary CPUs remained parked. No hardware or timer-rate tests ran.
 
 **Full regression.** `make -j6 test compdb` finished in 205.23 seconds. Run `20261219T022920Z-y2dp8_8h` passed 116/116 kernel checks. Each SeaBIOS and OVMF pairing with max and qemu64 passed 27 one-CPU tests and four-CPU repeats of topology and IRQ delivery. The eight delivery traces contained 16 hardware UART interrupts and 16 nested software entries. Run `20261219T023228Z-b3_pqk8n` passed eight normal boots, framebuffer comparisons and the GDB breakpoint. Run `20261219T023242Z-7r2xdkkn` detected the deliberately broken entry. Formatting, ELF checks, all 256 vector stubs and host ASan and UBSan tests passed.
+
+## M9 evidence · 19 December 2026
+
+**Build.** A clean clone of `afaf63d` used checksum-verified packages and Limine. Its ISO SHA-256 was `8d60f734906917f43cb2b495f6a27164b0e29ef5cd5ff869f0760fe658180dbd`. See the [UEFI capture](docs/boot-m9.png), [timekeeping notes](docs/notes/M9.md) and [reproduction steps](CONTRIBUTING.md#timekeeping-checks).
+
+**Additional checks.** Run `m9-extra-ql1y_7d8` passed 38 cases, including 64 MiB and 5 GiB, two and eight CPUs, eight debug UBSan boots and 20 four-CPU runs alternating HPET and PIT. Those 20 runs measured 994–1,000 ticks per second and zero ticks while masked. Spleen passed UEFI normal and BIOS debug display checks in `m9-spleen-i6nkf1io`. The harness rejected all 60 modified time logs in `m9-mutants-9yufnzge`.
+
+**RTC experiments.** BIOS and UEFI returned the expected UTC times for sample dates in 2000, 2024, 2038, 2040 and 2080, including two leap days. An additional 2099-12-31 test failed under both firmware paths in `m9-rtc-ou6k5jf1`. In follow-up run `m9-cmos-a7v348tl`, QEMU 8.2.2's monitor read BCD bytes `19 63 11 24` for century, year, month and day with the CPU paused before firmware execution. After boot SeaBIOS still showed 1963-11-24 and OVMF showed 2063-11-24. ChitOS matched each final CMOS reading. Run `m9-rtc-xc6noi_d` contains the successful 2024, 2040 and 2080 probes.
+
+**Limits.** TCG declined CPUID invariant TSC even when explicitly requested. The production guests measured TSC frequency and retained HPET or PIT. A separate disposable build with the invariant feature simulated passed eight TSC tick and callback cases on both reference clocks and firmware paths in `m9-tsc-3gi54aop`. This exercises the switch without establishing hardware invariance. Tests used one active CPU, synthetic data and QEMU only. The PIT fallback requires a sample at least once per 54.9 ms wrap.
+
+**Timer measurements.** Run `20261219T024122Z-g4p5am3d` counted vector 0xf0 over one second, accepted 700–1,300 ticks under TCG, then drained pending delivery for 3 ms before checking the mask. All six QEMU traces independently showed hardware timer entries. Equal-deadline callbacks ran in order, a cancelled callback stayed silent and a rearmed callback fired again.
+
+| Reference | Firmware and CPU | Ticks in one second | Masked for 30 ms | Next 50 ms after unmask |
+| --- | --- | ---: | ---: | ---: |
+| HPET | SeaBIOS max | 1,000 | 0 | 50 |
+| HPET | SeaBIOS qemu64 | 999 | 0 | 51 |
+| HPET | OVMF max | 1,000 | 0 | 50 |
+| HPET | OVMF qemu64 | 1,000 | 0 | 50 |
+| PIT | SeaBIOS max | 994 | 0 | 50 |
+| PIT | OVMF max | 994 | 0 | 50 |
+
+**Full regression.** `make -j6 test compdb` finished in 228.50 seconds. Run `20261219T024122Z-g4p5am3d` passed 126/126 kernel checks with host UTC comparisons. Run `20261219T024453Z-l1644jd3` passed eight normal boots, framebuffer comparisons and the GDB breakpoint. Run `20261219T024508Z-m2kv_bzw` detected the deliberately broken entry. Formatting, ELF checks, all 256 vector stubs and host ASan and UBSan tests passed.
