@@ -12,7 +12,7 @@
 
 ## Observable result
 
-Validate response pointers before access. Report firmware, loader name and version, build identity, map count, HHDM offset and framebuffer dimensions. Use COM1 for the marker and debugcon for failures before serial is available. A normal entry halts with interrupts disabled. The harness owns shutdown after success. A deliberately broken build must fail without ever printing the marker.
+Validate response pointers before access. Report firmware, loader name and version, build identity, map count, HHDM offset and framebuffer dimensions. Use COM1 for the marker and debugcon for failures before serial is available. After ACPI discovery, the bootstrap CPU configures the [interrupt controllers](interrupts.md#device-interrupts) with all external inputs masked. It enables interrupts, reports `CHITOS-M8-IRQ-OK` and clears IF again for the final halt. The harness owns shutdown after success. A deliberately broken build must fail without ever printing the marker.
 
 ## Device and test references
 

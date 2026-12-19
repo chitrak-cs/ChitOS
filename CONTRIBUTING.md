@@ -48,17 +48,17 @@ make test
 The normal build produces `build/kernel.elf`, `build/kernel.map`, `build/chitos.iso` and `build/compile_commands.json`. The compilation database is linked at the root for clangd. `make clean` removes build outputs including logs. `make distclean` also removes local tools and cached downloads. Re-run setup after distclean.
 
 - `make run` boots UEFI. `make run-bios` uses SeaBIOS. Read the banner in the launching terminal and the graphical guest window. Normal boot halts after the diagnostics. Close the VM or press Ctrl+C. Without a display, use `tools/run-qemu run --headless` after building the ISO.
-- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log, framebuffer, physical allocator, virtual reservation, slab and ACPI parser checks with ASan and UBSan.
-- `make test` runs both static checks and then boots twice for every firmware and CPU pairing under TCG. Each attempt gets a fresh folder in `build/test-logs/`. A passing serial log contains the matching build ID, firmware, loader, memory and framebuffer fields, then one `CHITOS-M1-BOOT-OK` line, a change of CR3, remaining frame counts, `CHITOS-M5-VM-OK`, `CHITOS-M6-HEAP-OK`, the ACPI report and `CHITOS-M7-ACPI-OK` in order. The monitor must report the kernel stopped at its halt label. The deadline is 20 seconds per guest.
+- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log, framebuffer, physical allocator, virtual reservation, slab, ACPI parser, IRQ routing and mock x2APIC checks with ASan and UBSan.
+- `make test` runs both static checks and then boots twice for every firmware and CPU pairing under TCG. Each attempt gets a fresh folder in `build/test-logs/`. A passing serial log contains the matching build ID, firmware, loader, memory and framebuffer fields, then one `CHITOS-M1-BOOT-OK` line, a change of CR3, remaining frame counts, `CHITOS-M5-VM-OK`, `CHITOS-M6-HEAP-OK`, the ACPI report, `CHITOS-M7-ACPI-OK`, the controller report and `CHITOS-M8-IRQ-OK` in order. The monitor must report the kernel stopped at its halt label. The deadline is 20 seconds per guest.
 - To reproduce the negative control directly, run `make build/broken/chitos.iso` then `tools/run-qemu broken`. Expect FAIL and exit 1. The `negative` mode used by the suite passes only for that specific silent halt. A timeout, panic, early reset or QEMU error cannot satisfy it.
 
 ## Diagnostics and fonts
 
 The default font is [ChitOS](fonts/chitos.hex), drawn as six columns of pixels per glyph. Each hex pair is one row, from the most significant of the six bits on the left to the least significant on the right. The [packer](tools/make-font) adds side bearings and doubles each row vertically to produce an 8×16 PSF2 cell. The 95 printable ASCII characters include a blank space. Other alphabets are outside the current console scope.
 
-Run `make FONT=spleen iso` to use the [Spleen starter font](third_party/spleen/README.md) or `make FONT=chitos iso` to switch back. Pass the same setting to `make run` or `make test` for that build. The first max-CPU test in each firmware profile captures a QEMU screenshot and checks the title and boot, VM, heap and ACPI markers against the selected font.
+Run `make FONT=spleen iso` to use the [Spleen starter font](third_party/spleen/README.md) or `make FONT=chitos iso` to switch back. Pass the same setting to `make run` or `make test` for that build. The first max-CPU test in each firmware profile captures a QEMU screenshot and checks the title and boot, VM, heap, ACPI and IRQ markers against the selected font.
 
-Run `make ktest` for the 25 kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. It repeats the ACPI topology test with four virtual CPUs for each pairing. The full `make test` includes this 104-guest matrix, eight normal boots, GDB, the negative control, sanitizer-backed host tests and static image checks.
+Run `make ktest` for the 27 kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. It repeats the ACPI topology and IRQ delivery tests with four virtual CPUs for each pairing. The full `make test` includes this 116-guest matrix, eight normal boots, GDB, the negative control, sanitizer-backed host tests and static image checks.
 
 Each case has its own `build/ktest/NAME/chitos.iso` with a `ktest=NAME` argument. To inspect one from the terminal after building it, run the following BIOS example.
 
@@ -135,3 +135,23 @@ timeout 20 qemu-system-x86_64 -machine q35,accel=tcg -cpu max -m 512M -smp 4 \
 ```
 
 Expect `ACPI RSDT / CPUs=4 IOAPIC=1 HPET=1 MCFG=1`, the IRQ0 override to GSI 2, and `KTEST acpi_topology PASS`. The OVMF runs select the XSDT. The guest compares enabled APIC IDs with Limine and checks permissions on every catalog page. For the corruption test substitute `acpi_corrupt` in both commands. Expect rejection of a bad checksum and a zero-length record in a private copy, followed by successful parsing of the original. Both tests exit with status 33. The [ACPI notes](docs/notes/M7.md) explain the table fields and current limits.
+
+## Interrupt controller checks
+
+Run `make test-host` for synthetic MADT routes, invalid ranges, interrupt exclusion during logging and the mock x2APIC register interface. Run `make ktest` for the [guest cases](kernel/arch/x86_64/irq_tests.c). To inspect an individual delivery trace, run the following from the project root after loading `tools/env`.
+
+```bash
+make build/ktest/irq_delivery/chitos.iso
+trace=$(mktemp build/irq-trace.XXXXXXXX)
+timeout 20 qemu-system-x86_64 -machine q35,accel=tcg -cpu max -m 512M -smp 1 \
+  -nic none -display none -monitor none -serial stdio -no-reboot -boot d \
+  -device isa-debug-exit,iobase=0xf4,iosize=4 -cdrom build/ktest/irq_delivery/chitos.iso \
+  -d int -D "$trace"
+status=$?
+test "$status" -eq 33
+grep -E 'v=(34|ff) e=0000 i=[01] cpl=0 IP=0008:ffffffff8' "$trace"
+```
+
+Expect the serial line `IRQ COM1 hits=0,1,1,2 eoi=2 nested_spurious=2 idle=0 released=1` and a passing summary. The trace must show two pairs of vector 34 with i=0 and vector ff with i=1. The harness saves these traces under each delivery case as `interrupts.log`. Substitute `irq_contract` in the build and boot commands for the route, ownership and spurious checks. Expect `IRQ spurious=1 eoi=0 IF restored` and status 33 for that case.
+
+The serial controller report identifies the actual local APIC mode. Check the CPUID line even when using `-cpu max`. The [interrupt contract](docs/interrupts.md#device-interrupts) and [learning note](docs/notes/M8.md) explain what these probes exercise.

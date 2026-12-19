@@ -65,3 +65,7 @@ M6 adds eight slab classes, named object caches and separately tracked page runs
 ## ACPI discovery · 17 December 2026
 
 M7 separates the [table parser](kernel/acpi/parse.c) from [firmware mapping](kernel/acpi/init.c). The bootstrap CPU owns discovery after the VM and heap are online, with interrupts disabled. It retains verified child tables in read-only, non-executable mappings and exposes a [read-only catalog](kernel/include/acpi.h). The current PC profile requires an RSDP, one MADT and one FADT. An invalid root, inaccessible child or malformed known record stops boot after cleanup. The [ACPI notes](docs/notes/M7.md) describe lookup, limits and lifetimes. The controller and clock drivers will own register access. Discovery reads only table data.
+
+## Interrupt controllers · 19 December 2026
+
+M8 gives the bootstrap CPU exclusive ownership of the PICs, local APIC and I/O APIC register windows. It masks legacy delivery, installs fixed routes from the MADT and verifies all device inputs are masked before enabling interrupts. The [IRQ API](kernel/include/irq.h) grants exclusive ownership of a line. Drivers acknowledge their devices and the dispatcher owns EOI. The [interrupt contract](docs/interrupts.md#device-interrupts) defines the vector map, register ordering, context rules and release conditions. Local interrupt exclusion protects controller access and the logging lock on one active CPU. M12 must add cross-CPU synchronization before secondary CPUs share this state.

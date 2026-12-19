@@ -1,6 +1,6 @@
 # ChitOS roadmap
 
-**M0–M7 have passed.** M8 is next, covering interrupt controllers and IRQ routing. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
+**M0–M8 have passed.** M9 is next, covering timekeeping, timer interrupts and the real-time clock. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
 
 The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md) for reproduction steps.
 
@@ -176,3 +176,17 @@ Both reported SCI 9, century index `0x32`, a 24-bit PM timer at `0x608` and rese
 **Limits.** Tests used QEMU TCG and synthetic firmware data. Secondary CPUs remained parked. Discovery read table contents only. Controller programming, external interrupt delivery, timer operation, PCI access and AML execution remain outside M7.
 
 **Full regression.** `make -j6 test compdb` finished in 189.84 seconds. Run `20261217T131309Z-xpwh2_xe` passed 104/104 kernel checks. Each SeaBIOS and OVMF pairing with max and qemu64 passed 25 one-CPU cases and a four-CPU topology case with APIC IDs 0–3. Run `20261217T131602Z-mvbdy913` passed eight normal boots, framebuffer comparisons and the GDB breakpoint. Run `20261217T131616Z-2e4cb9cc` correctly detected the deliberately broken entry. Formatting, ELF layout, all 256 vector stubs and the sanitizer-backed host tests passed.
+
+## M8 evidence · 19 December 2026
+
+**Build.** A clean clone of `a39d851` used checksum-verified packages and Limine. Its ISO SHA-256 was `fced2e2114a369524f1f6a93194c31d7140fa56524f575676522ff832717de27`. See the [UEFI capture](docs/boot-m8.png), [IRQ walkthrough](docs/notes/M8.md) and [reproduction steps](CONTRIBUTING.md#interrupt-controller-checks).
+
+**Controller state.** Run `m8-monitor-yp2v0y5a` checked QEMU's own PIC and LAPIC reports after normal boots under both SeaBIOS and OVMF. The two PICs had bases 0x20 and 0x28 with both masks set to 0xff. The local APIC had TPR 0, spurious register 0x1ff and error vector 0xfe. The I/O APIC reported version 0x20. All 24 pins targeted CPU 0, used vectors 0x30–0x47 and were masked. Pins 5, 9, 10 and 11 were active-high level-triggered. The other pins were active-high edge-triggered. The guest resolved IRQ0 to GSI 2 and rejected conflicting ownership.
+
+**Delivery.** The COM1 test alternated masked and unmasked transmitter-empty events. Cumulative callbacks were 0, 1, 1 and 2. The idle unmasked line on GSI 23 saw no events. Each hardware IRQ entered vector 0x34 and received one EOI after the handler. A nested software interrupt through vector 0xff preserved the outer in-service bit. A separate spurious entry returned with IF restored and no EOI. Both driver registrations were released with the lines masked.
+
+**Additional checks.** Run `m8-extra-r8clf9h1` passed 34 cases covering 64 MiB and 5 GiB guests, two and eight virtual CPUs, debug UBSan cases and 20 consecutive four-CPU delivery checks. Run `m8-spleen-10_69ofq` passed both Spleen boot checks. The harness rejected 24 modified serial logs in `m8-mutant-22vzvpft` and 20 modified interrupt traces in `m8-trace-mutations-tfdnadoh`.
+
+**Limits.** QEMU 8.2.2 TCG reported x2APIC unavailable even with `-cpu max,+x2apic`. Guest runs used xAPIC MMIO. Host tests exercised the x2APIC setup and register selection with mock MSRs, including ISR and IRR lookups for all 256 vectors. Multiple I/O APICs and active-low overrides used synthetic data. Spurious entries were software-triggered. Secondary CPUs remained parked. No hardware or timer-rate tests ran.
+
+**Full regression.** `make -j6 test compdb` finished in 205.23 seconds. Run `20261219T022920Z-y2dp8_8h` passed 116/116 kernel checks. Each SeaBIOS and OVMF pairing with max and qemu64 passed 27 one-CPU tests and four-CPU repeats of topology and IRQ delivery. The eight delivery traces contained 16 hardware UART interrupts and 16 nested software entries. Run `20261219T023228Z-b3_pqk8n` passed eight normal boots, framebuffer comparisons and the GDB breakpoint. Run `20261219T023242Z-7r2xdkkn` detected the deliberately broken entry. Formatting, ELF checks, all 256 vector stubs and host ASan and UBSan tests passed.
