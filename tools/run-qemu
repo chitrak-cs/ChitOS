@@ -451,9 +451,9 @@ def shell_session(folder, child, elf, firmware, deadline, action):
                     raise TimeoutError
                 time.sleep(0.01)
 
-        def receive(ending=prompt):
+        def receive(ending=prompt, *, anywhere=False):
             data = bytearray()
-            while not data.endswith(ending.encode()):
+            while True:
                 uart.settimeout(max(0.01, deadline - time.monotonic()))
                 chunk = uart.recv(8192)
                 if not chunk:
@@ -463,6 +463,8 @@ def shell_session(folder, child, elf, firmware, deadline, action):
                 log.flush()
                 if time.monotonic() >= deadline or len(data) > 65536:
                     raise TimeoutError
+                if data.endswith(ending.encode()) or (anywhere and ending.encode() in data):
+                    break
             return data.decode(errors="replace").replace("\r\n", "\n")
 
         def command(line):
@@ -491,12 +493,17 @@ def shell_session(folder, child, elf, firmware, deadline, action):
         names = re.findall(r"^  ([a-z]+) ", help_text, re.M)
         if names != "help mem irq cpu acpi ticks log ktest panic reboot".split():
             return "FAIL"
-        if not verify_display(folder, monitor, deadline, SHELL_MARKER):
-            return "FAIL"
+        # COM1 is the first log sink. Its prompt may arrive while the
+        # framebuffer sink is still drawing. Require the complete pixel match.
+        display_deadline = min(deadline, time.monotonic() + 1)
+        while not verify_display(folder, monitor, deadline, SHELL_MARKER):
+            if time.monotonic() >= display_deadline:
+                return "FAIL"
+            time.sleep(0.02)
 
         if action == "panic":
             uart.sendall(b"panic\r")
-            receive("CHITOS-PANIC kshell panic requested\r\n")
+            receive("CHITOS-PANIC kshell panic requested\r\n", anywhere=True)
             symbols = sp.check_output([NM, elf], timeout=3)
             address = re.search(rb"^([0-9a-f]+) T chitos_halted$", symbols, re.M)[1]
             # Consume the trace before checking the exact CLI/HLT endpoint.
