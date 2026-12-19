@@ -47,8 +47,8 @@ make test
 
 The normal build produces `build/kernel.elf`, `build/kernel.map`, `build/chitos.iso` and `build/compile_commands.json`. The compilation database is linked at the root for clangd. `make clean` removes build outputs including logs. `make distclean` also removes local tools and cached downloads. Re-run setup after distclean.
 
-- `make run` boots UEFI. `make run-bios` uses SeaBIOS. Read the banner in the launching terminal and the graphical guest window. Normal boot halts after the diagnostics. Close the VM or press Ctrl+C. Without a display, use `tools/run-qemu run --headless` after building the ISO.
-- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log, framebuffer, physical allocator, virtual reservation, slab, ACPI parser, IRQ routing, mock x2APIC, RTC, clock conversion and callback checks with ASan and UBSan.
+- `make run` boots UEFI. `make run-bios` uses SeaBIOS. Both open the [kernel shell](#kernel-shell). Use `tools/run-qemu run --headless` after `make iso` to check the standard release boot, which halts after diagnostics.
+- `make check-elf` inspects the unstripped image, writes `build/kernel.dis` and checks the load headers, request range and memory routines. `make format-check` verifies formatting. `make test-host` runs the formatter, log, framebuffer, physical allocator, virtual reservation, slab, ACPI parser, IRQ routing, mock x2APIC, RTC, clock conversion, callback, key decoding, input queue and console checks with ASan and UBSan.
 - `make test` runs both static checks and then boots twice for every firmware and CPU pairing under TCG. Each attempt gets a fresh folder in `build/test-logs/`. A passing serial log contains the matching build ID, firmware, loader, memory and framebuffer fields, then one `CHITOS-M1-BOOT-OK` line, a change of CR3, remaining frame counts, `CHITOS-M5-VM-OK`, `CHITOS-M6-HEAP-OK`, the ACPI report, `CHITOS-M7-ACPI-OK`, the controller report, `CHITOS-M8-IRQ-OK`, clock and UTC reports and `CHITOS-M9-TIME-OK` in order. The monitor must report the kernel stopped at its halt label. The deadline is 20 seconds per guest.
 - To reproduce the negative control directly, run `make build/broken/chitos.iso` then `tools/run-qemu broken`. Expect FAIL and exit 1. The `negative` mode used by the suite passes only for that specific silent halt. A timeout, panic, early reset or QEMU error cannot satisfy it.
 
@@ -58,7 +58,7 @@ The default font is [ChitOS](fonts/chitos.hex), drawn as six columns of pixels p
 
 Run `make FONT=spleen iso` to use the [Spleen starter font](third_party/spleen/README.md) or `make FONT=chitos iso` to switch back. Pass the same setting to `make run` or `make test` for that build. The first max-CPU test in each firmware profile captures a QEMU screenshot and checks the title and boot, VM, heap, ACPI, IRQ and time markers against the selected font.
 
-Run `make ktest` for the 29 kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. It repeats the ACPI topology and IRQ delivery tests with four virtual CPUs for each pairing. Two additional max-CPU guests disable HPET to exercise PIT timing. The full `make test` includes this 126-guest matrix, eight normal boots, GDB, the negative control, sanitizer-backed host tests and static image checks.
+Run `make ktest` for the 29 kernel cases. The harness boots each case under both UEFI and BIOS with each of the max and qemu64 CPU profiles. It repeats the ACPI topology and IRQ delivery tests with four virtual CPUs for each pairing. Two additional max-CPU guests disable HPET to exercise PIT timing. The full `make test` includes this 126-guest matrix, eight normal boots, eight shell cases, GDB, the negative control, sanitizer-backed host tests and static image checks.
 
 Each case has its own `build/ktest/NAME/chitos.iso` with a `ktest=NAME` argument. To inspect one from the terminal after building it, run the following BIOS example.
 
@@ -179,3 +179,24 @@ Use `-machine q35,accel=tcg,hpet=off` to select PIT. The guest reports its refer
 - The harness compares the RTC timestamp with the host UTC interval around each guest, allowing two seconds on either side. This handles second truncation and a boot spanning midnight. It also checks that numeric log timestamps never decrease after initialization.
 
 Both guest cases return status 33. See the [timekeeping notes](docs/notes/M9.md) for limits and [milestone evidence](ROADMAP.md) for results.
+
+## Kernel shell
+
+Use `make run` or `make run-bios` for a graphical guest. For a terminal-only session after loading `tools/env`, run the following.
+
+```bash
+make shell-iso
+tools/run-qemu run --shell --headless
+```
+
+Append `--bios` for SeaBIOS. The interactive ISO uses the release kernel with `kshell=on` in the generated Limine configuration. The unflagged release image halts after diagnostics. Debug builds enable the shell by default. The last exact `kshell=on` or `kshell=off` token wins. Keep the debug console private. Anyone with input access can stop the kernel.
+
+Type `help` at `chitos>`. The terminal and guest keyboard share one case-sensitive line of up to 63 printable ASCII characters. Backspace edits the line. Ctrl+U or guest Ctrl+C cancels it. A host terminal can intercept Ctrl+C. An overlong line or lost input discards the command through the next Enter or cancellation.
+
+- `mem`, `irq`, `cpu`, `acpi` and `ticks` report memory, active routes and counters, processor features, firmware tables and elapsed time.
+- `log` replays up to 4 KiB of recent output. `ktest console_selftest` demonstrates a returning kernel test. Fault tests can end the session. Run `irq_contract` and `irq_delivery` in their [dedicated boot images](#interrupt-controller-checks) before the input drivers own the lines.
+- `panic` halts with a trace. `reboot` requests an i8042 reset, which exits QEMU under `-no-reboot`. Without the controller, use the serial terminal and close QEMU from the host.
+
+`make test-shell` runs four interactive guests across both firmware and CPU profiles. It sends serial commands, injects PS/2 input through the QEMU monitor, edits input, combines both sources in one command, repeats breakpoint and interrupt-stack tests, checks pixels and IRQ traces, and requests a reset. Two more guests use `q35,i8042=off` and require a warning by two seconds of guest uptime plus responsive serial input. Two debug guests verify panic traces and the halt address. Each guest has a 20-second deadline. Inspect `serial.log`, `screen.ppm` and the live guests' `interrupts.log` in the reported run directory.
+
+When scripting an interactive guest, keep the serial reader running as the guest prints. A blocked QEMU serial backend can trip the bounded COM1 transmit wait. See the [input notes](docs/notes/M10.md#serial-backpressure) for the observed failure and diagnostic.

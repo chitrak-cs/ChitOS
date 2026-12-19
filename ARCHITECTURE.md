@@ -73,3 +73,9 @@ M8 gives the bootstrap CPU exclusive ownership of the PICs, local APIC and I/O A
 ## Timekeeping · 19 December 2026
 
 M9 uses an independent counter for elapsed time and a periodic local APIC interrupt for deadlines. The bootstrap CPU reads HPET when present, otherwise PIT channel 2. An invariant TSC with a valid calibration takes over while preserving elapsed nanoseconds. The RTC supplies a UTC boot sample. The [time API](kernel/include/ktime.h) uses absolute monotonic nanoseconds for deadlines. Caller-owned callbacks run on the bootstrap CPU in interrupt context with IF clear. Local interrupt exclusion serializes sampling and queue edits. Before using additional CPUs, define a shared time base, per-CPU event ownership and synchronization. See the [timekeeping notes](docs/notes/M9.md) for the calibration, wrap intervals and callback lifetime.
+
+## Console input and kernel shell · 19 December 2026
+
+M10 adds an opt-in [kernel shell](kernel/core/kshell.c) after the test selector. Release images require `kshell=on`. Debug images default to interactive use. The [x86 input drivers](kernel/arch/x86_64/input.c) claim COM1 receive and, after a bounded probe, the first PS/2 port. Transmit stays polled so early and panic output can run with interrupts disabled. A missing keyboard leaves the serial shell available.
+
+Both IRQ handlers write into one fixed [event queue](kernel/input/queue.c). The foreground shell is its sole consumer. Local interrupt exclusion serializes access on the bootstrap CPU. The queue preserves handler delivery order, signals input loss and never allocates. The shell discards a damaged line before accepting a new command. The [input notes](docs/notes/M10.md) explain wakeup ordering, device ownership and the tests. Thread scheduling will require a blocking reader and coordinated wakeups. Sharing this queue across CPUs will require synchronization beyond local interrupt exclusion.

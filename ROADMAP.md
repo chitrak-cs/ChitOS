@@ -1,6 +1,6 @@
 # ChitOS roadmap
 
-**M0–M9 have passed.** M10 is next, covering serial input, the PS/2 keyboard and the kernel debug shell. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
+**M0–M10 have passed.** M11 is next, covering kernel threads and preemptive scheduling. The owner approved the 0.1 goal of booting on four CPUs under both firmware modes, loading a driver at runtime, mounting FAT32, running a shell and user programs, and shutting down cleanly.
 
 The table below summarizes scope. See [contributor instructions](CONTRIBUTING.md) for reproduction steps.
 
@@ -213,3 +213,19 @@ Both reported SCI 9, century index `0x32`, a 24-bit PM timer at `0x608` and rese
 | PIT | OVMF max | 994 | 0 | 50 |
 
 **Full regression.** `make -j6 test compdb` finished in 228.50 seconds. Run `20261219T024122Z-g4p5am3d` passed 126/126 kernel checks with host UTC comparisons. Run `20261219T024453Z-l1644jd3` passed eight normal boots, framebuffer comparisons and the GDB breakpoint. Run `20261219T024508Z-m2kv_bzw` detected the deliberately broken entry. Formatting, ELF checks, all 256 vector stubs and host ASan and UBSan tests passed.
+
+## M10 evidence · 19 December 2026
+
+**Build.** A clean clone of `183b834` used verified packages and the pinned Limine release. The interactive ISO SHA-256 was `206c3cfbd46790fa6d982cc75354f569f9bdbc8cf94b8626a474eb1eb643b916`. See the [UEFI capture](docs/boot-m10.png), [input notes](docs/notes/M10.md) and [shell guide](CONTRIBUTING.md#kernel-shell).
+
+**Input.** All four live guests accepted serial `help` and listed ten commands. QEMU monitor key events corrected `cx` to `cpu` with Backspace and keypad Enter. Shift produced `Help` and the shell rejected it as case-sensitive. Serial `ti` plus keyboard `cks` and Enter returned uptime. Each guest reported zero input losses and its QEMU trace contained hardware vectors 0x31 and 0x34. Cancelled and overlong lines containing `panic` returned safely to the prompt. Both deliberate debug panics produced the expected trace and halt address.
+
+**Repeatability.** Run `20261219T025638Z-j3y6011l` captured two prompt glyphs after serial had already sent the full prompt. Bounded waiting for the complete pixel comparison passed all eight cases in `20261219T025724Z-p03495m2` and six UEFI panic repeats in `m10-repeat-u47p02l4`. Run `m10-return-3kseizhc` exposed a stale counter on the second breakpoint test. The test now clears it on entry. The interrupt-stack test clears its observation mask too.
+
+**Reset and limits.** With automatic restart enabled, `m10-reset-99irqwph` checked keyboard cancellation and Caps Lock, then reached a second working prompt under both BIOS and UEFI. An earlier probe, `m10-reset-ucljk67t`, stopped draining the serial socket for 90 ms and hit the bounded COM1 transmit failure. Keep the reader active during output. The two IRQ ownership tests require fresh boots. All device tests used QEMU TCG, with secondary CPUs parked. No physical devices or host disks were tested.
+
+**Additional checks.** Run `m10-return-idzwdrhc` passed all 13 compatible returning tests twice in each firmware session. Run `m10-gates-gh3q4_c8` checked malformed flags, last-token precedence, debug opt-out and two terminal sessions. Run `m10-extra-zw03625b` passed 20 cases covering 64 MiB and 5 GiB, two to eight CPUs, HPET and PIT, debug builds, release panic and repeated interactive boots. Run `20261219T030358Z-5zrkwrzb` passed all eight shell cases with Spleen.
+
+**Missing controller.** With `q35,i8042=off`, ChitOS logged the warning at 33 ms of guest uptime under both SeaBIOS and OVMF. Both guests still processed serial `help`, reported zero keyboard events, declined `reboot` and answered `ticks`.
+
+**Full regression.** `make -j6 test compdb` finished in 276.92 seconds. Run `20261219T030245Z-_c6s3eyh` passed 126/126 kernel checks. Run `20261219T030642Z-6kxvazs9` passed eight unflagged release boots, framebuffer checks and the GDB breakpoint. Run `20261219T030658Z-dqd_75fu` passed eight shell cases. Run `20261219T030718Z-_aiaa3yt` detected the intentionally broken entry. Formatting, ELF checks, 256 vector stubs and host ASan and UBSan tests passed.

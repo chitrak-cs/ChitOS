@@ -1,6 +1,6 @@
 # x86-64 interrupt and exception contract
 
-ChitOS enters through Limine with maskable interrupts disabled. The bootstrap processor installs its own tables after initializing serial, the framebuffer and panic stack bounds. M8 first executes STI after the controller setup and route checks. Normal boot still halts after the diagnostics.
+ChitOS enters through Limine with maskable interrupts disabled. The bootstrap processor installs its own tables after initializing serial, the framebuffer and panic stack bounds. M8 first executes STI after the controller setup and route checks. The default release boot halts after diagnostics. Interactive boots leave interrupts enabled while waiting for input.
 
 ## Processor and tables
 
@@ -71,6 +71,8 @@ The [timer handler](../kernel/arch/x86_64/time.c) owns vector 0xf0 independently
 - Handlers run on the interrupted kernel stack with IF clear. Never sleep, enable interrupts, request or release a line in a handler. Prefer preallocated storage. Only `KM_ATOMIC` is permitted for an unavoidable allocation, and failure must be handled. On this single active CPU all allocator access still requires IF clear. Logging disables interrupts before acquiring its lock and restores IF after releasing it. Panic output bypasses the lock.
 - Acknowledge the device before returning. The dispatcher issues one LAPIC EOI after the callback. An APIC error records ESR and receives an EOI. A spurious interrupt only increments the spurious counter. It has no in-service bit to retire.
 - Quiesce the device and call `irq_free` with the original context. If the vector is pending or in service, release returns `-IRQ_EBUSY` and retains ownership with the input masked. Allow pending delivery to drain before retrying. A successful release masks the input and clears the callback and borrowed pointers. Invalid arguments return `-IRQ_EINVAL`. A missing line or unmatched owner returns `-IRQ_ENOENT`. Shared handlers and concurrent CPUs require further synchronization.
+
+In the [M10 shell](notes/M10.md), the bootstrap CPU claims ISA IRQ4 for COM1 receive and IRQ1 for the first PS/2 port when its probe succeeds. On QEMU q35 these map to vectors 0x34 and 0x31 respectively. Polled COM1 transmit remains available throughout. Each handler reads at most 64 bytes per entry and queues events with IF clear. The dispatcher sends EOI. The shell owns the lines for the rest of the boot. Use dedicated test images for the two M8 IRQ tests, which need unclaimed lines.
 
 See the [M8 learning note](notes/M8.md) for a worked route and the interrupt delivery checks.
 
