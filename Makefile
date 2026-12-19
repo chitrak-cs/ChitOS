@@ -135,8 +135,12 @@ check-elf: all
 	$(READELF) -lW build/kernel.elf
 	$(OBJDUMP) -d build/kernel.elf > build/kernel.dis
 	tools/check-elf build/kernel.elf
-test: test-host ktest iso build/broken/chitos.iso check-elf format-check
+.PHONY: test-shell
+test-shell: shell-iso build/debug/chitos.iso
+	tools/run-qemu shell
+test: test-host ktest iso shell-iso build/debug/chitos.iso build/broken/chitos.iso check-elf format-check
 	tools/run-qemu test
+	tools/run-qemu shell
 	tools/run-qemu negative
 clean:
 	@python3 -c 'from pathlib import Path; import shutil; p=Path("build"); p.exists() and shutil.rmtree(p); c=Path("compile_commands.json"); c.is_symlink() and c.unlink()'

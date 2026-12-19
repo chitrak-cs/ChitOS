@@ -74,6 +74,12 @@ int main(void)
                 assert(p[0] == 14 && p[1] == 23 && p[2] == 38);
         }
     }
+    console_clear();
+    uint8_t blank[sizeof(pixels)];
+    console_write("");
+    memcpy(blank, pixels, sizeof(blank));
+    console_write("x\b \b");
+    assert(!memcmp(pixels, blank, sizeof(blank)));
     console_write("0123456789 abc def\n\n\n");
     for (unsigned y = 0; y < HEIGHT; ++y)
         for (unsigned i = WIDTH * 3; i < PITCH; ++i)
@@ -105,6 +111,9 @@ int main(void)
     enabled = false;
     kprintf("disabled");
     assert(!enabled);
+    copied = 0;
+    log_replay();
+    assert(copied == 4096 && strstr(saved, "[123.004] INFO") && !enabled);
     puts("PASS  console scrolling, RGB layout, pitch, invalid inputs, ring wrap and sink "
          "registration");
 }

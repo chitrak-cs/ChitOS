@@ -29,6 +29,7 @@ HEAP_MARKER = "CHITOS-M6-HEAP-OK"
 ACPI_MARKER = "CHITOS-M7-ACPI-OK"
 IRQ_MARKER = "CHITOS-M8-IRQ-OK"
 TIME_MARKER = "CHITOS-M9-TIME-OK"
+SHELL_MARKER = "CHITOS-M10-SHELL-OK"
 
 
 def guest_command(folder, image, firmware, cpu, smp=1):
@@ -102,9 +103,12 @@ def verify_display(folder, monitor, deadline, text):
     name = Path("build/id.h").read_text().split('"')[3]
     font = Path("build/chitos.psf" if name == "chitos" else "third_party/spleen/spleen.psf")
     glyphs = font.read_bytes()[32:]
-    for row, line in ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (4, text),
-                      (15, VM_MARKER), (16, HEAP_MARKER), (18, ACPI_MARKER),
-                      (19, IRQ_MARKER), (21, TIME_MARKER)):
+    checks = ((0, "ChitOS    /    KERNEL DIAGNOSTICS"), (4, text),
+              (15, VM_MARKER), (16, HEAP_MARKER), (18, ACPI_MARKER),
+              (19, IRQ_MARKER), (21, TIME_MARKER))
+    if text == SHELL_MARKER:
+        checks = ((0, "ChitOS    /    KERNEL SHELL"), (6, "Commands"), (17, "chitos>"))
+    for row, line in checks:
         for col, c in enumerate(line):
             for y in range(16):
                 bits = glyphs[16 * ord(c) + y]
@@ -203,6 +207,7 @@ def classify(folder, child, elf, firmware, deadline):
         if halted:
             (folder / "halt.txt").write_text("RIP=" + address.decode() + " HLT=1\n")
             if (serial.count(MARKER) == 1 and re.search(banner, serial) and
+                    SHELL_MARKER not in serial and "System halted.  No input expected." in serial and
                     "GDT + TSS / IDT=256 IST=3 IF=0" in serial and
                     re.search(r"\w{12} family=\d+ model=\d+ stepping=\d+", serial) and
                     vm_frames(serial)):
@@ -428,6 +433,136 @@ def verify_time(output, hpet, start, end):
             stamps == sorted(stamps) and "[--.---]" not in output[report.start():])
 
 
+def shell_session(folder, child, elf, firmware, deadline, action):
+    port, monitor = folder / "com1.sock", folder / "monitor.sock"
+    prompt = "chitos> "
+    with socket.socket(socket.AF_UNIX) as uart, (folder / "serial.log").open("wb") as log:
+        while not port.exists() and time.monotonic() < deadline:
+            if child.poll() is not None:
+                return "QEMU-ERROR"
+            time.sleep(0.01)
+        uart.settimeout(max(0.01, deadline - time.monotonic()))
+        while True:
+            try:
+                uart.connect(str(port))
+                break
+            except (ConnectionRefusedError, FileNotFoundError):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError
+                time.sleep(0.01)
+
+        def receive(ending=prompt):
+            data = bytearray()
+            while not data.endswith(ending.encode()):
+                uart.settimeout(max(0.01, deadline - time.monotonic()))
+                chunk = uart.recv(8192)
+                if not chunk:
+                    raise ConnectionError("COM1 disconnected before " + repr(ending))
+                data.extend(chunk)
+                log.write(chunk)
+                log.flush()
+                if time.monotonic() >= deadline or len(data) > 65536:
+                    raise TimeoutError
+            return data.decode(errors="replace").replace("\r\n", "\n")
+
+        def command(line):
+            uart.sendall(line.encode() + b"\r")
+            return receive()
+
+        def keys(*names):
+            for key in names:
+                monitor_command(monitor, "sendkey " + key + " 20", deadline)
+                time.sleep(0.06)
+
+        banner = receive()
+        expected_id = Path("build/id.h").read_text().split('"')[1]
+        if (banner.count(SHELL_MARKER) != 1 or not vm_frames(banner) or
+                f"ChitOS M10 build={expected_id}\nfirmware={firmware} " not in banner or
+                "CHITOS-FAIL" in banner or "CHITOS-PANIC" in banner):
+            return "FAIL"
+        if action == "absent":
+            warning = re.search(r"\[(\d+\.\d{3})\] WARN +input +no PS/2 controller", banner)
+            if not warning or float(warning[1]) > 2 or "COM1 only" not in banner:
+                return "FAIL"
+        elif "COM1 IRQ4 + PS/2 IRQ1, translated set 1" not in banner:
+            return "FAIL"
+
+        help_text = command("help")
+        names = re.findall(r"^  ([a-z]+) ", help_text, re.M)
+        if names != "help mem irq cpu acpi ticks log ktest panic reboot".split():
+            return "FAIL"
+        if not verify_display(folder, monitor, deadline, SHELL_MARKER):
+            return "FAIL"
+
+        if action == "panic":
+            uart.sendall(b"panic\r")
+            receive("CHITOS-PANIC kshell panic requested\r\n")
+            symbols = sp.check_output([NM, elf], timeout=3)
+            address = re.search(rb"^([0-9a-f]+) T chitos_halted$", symbols, re.M)[1]
+            # Consume the trace before checking the exact CLI/HLT endpoint.
+            while time.monotonic() < deadline:
+                uart.settimeout(0.05)
+                try:
+                    data = uart.recv(8192)
+                except socket.timeout:
+                    if stopped_at(monitor, address, deadline):
+                        text = read_log(folder / "serial.log")
+                        return "PASS" if "Backtrace:" in text and "kshell_start+" in text else "FAIL"
+                    continue
+                if not data:
+                    return "RESET"
+                log.write(data)
+                log.flush()
+            return "TIMEOUT"
+
+        if action == "absent":
+            stats = command("irq")
+            if ("keys=0 lost=0" not in stats or "active" not in stats or
+                    "PS/2" in stats or "Reboot unavailable" not in command("reboot") or
+                    "Time ticks=" not in command("ticks")):
+                return "FAIL"
+            return "PASS"
+
+        # No serial bytes are sent for this command. Check the edit and E0 Enter.
+        keys("c", "x", "backspace", "p", "u", "kp_enter")
+        if not receive().startswith("cx\b \bpu\nCPU "):
+            return "FAIL"
+        keys("shift-h", "e", "l", "p", "ret")
+        if "Unknown command 'Help'" not in receive():
+            return "FAIL"
+        uart.sendall(b"ti")
+        receive("ti")
+        keys("c", "k", "s", "ret")
+        if not re.search(r"^cks\nTime ticks=[1-9]\d* uptime_ms=[1-9]\d*", receive()):
+            return "FAIL"
+        stats = command("irq")
+        if (not re.search(r"0x31 +edge +active +[1-9]\d* +PS/2", stats) or
+                not re.search(r"0x34 +edge +active +[1-9]\d* +COM1", stats) or
+                not re.search(r"Input serial=[1-9]\d* keys=[1-9]\d* lost=0", stats)):
+            return "FAIL"
+        if ("Memory total=" not in command("mem") or "ACPI " not in command("acpi") or
+                "Unknown kernel test" not in command("ktest missing") or
+                "KTEST console_selftest PASS" not in command("ktest console_selftest")):
+            return "FAIL"
+        uart.sendall(b"log\r")
+        # History includes earlier prompts, so wait for the replayed log command.
+        if "COM1 IRQ4 + PS/2 IRQ1" not in receive("chitos> log\r\nchitos> "):
+            return "FAIL"
+        # Neither cancellation nor truncation may turn a line into a command.
+        uart.sendall(b"panic\x03")
+        if "panic" not in receive() or "Line discarded" not in command("panic" + " " * 60):
+            return "FAIL"
+        if "Time ticks=" not in command("tickx\x7fs"):
+            return "FAIL"
+        uart.sendall(b"reboot\r")
+        receive("Rebooting via i8042\r\n")
+        status = child.wait(timeout=max(0.01, deadline - time.monotonic()))
+        (folder / "exit.txt").write_text(str(status) + "\n")
+        trace = read_log(folder / "interrupts.log")
+        vectors = re.findall(r"v=(31|34) e=0000 i=0 cpl=0 IP=0008:ffffffff8", trace)
+        return "PASS" if status == 0 and set(vectors) == {"31", "34"} else "FAIL"
+
+
 def test_case(root, label, firmware, cpu, variant, timeout, smp=1, hpet=True):
     folder = root / label
     folder.mkdir(mode=0o700)
@@ -440,16 +575,22 @@ def test_case(root, label, firmware, cpu, variant, timeout, smp=1, hpet=True):
         if not hpet:
             args[args.index("-machine") + 1] += ",hpet=off"
         utc_start = time.time()
-        args += ["-display", "none", "-serial", f"file:{folder}/serial.log",
+        shell = label.startswith("shell-")
+        if label.startswith("shell-absent-"):
+            args[args.index("-machine") + 1] += ",i8042=off"
+        serial = f"unix:{folder}/com1.sock,server=on,wait=on" if shell else f"file:{folder}/serial.log"
+        args += ["-display", "none", "-serial", serial,
                  "-monitor", f"unix:{folder}/monitor.sock,server=on,wait=off"]
-        if variant.endswith(("/df_selftest", "/irq_delivery", "/time_ticks")):
+        if label.startswith("shell-live-") or variant.endswith(("/df_selftest", "/irq_delivery", "/time_ticks")):
             args += ["-d", "int,cpu_reset", "-D", f"{folder}/interrupts.log"]
         if label == "gdb":
             args += ["-S", "-gdb", f"unix:{folder}/gdb.sock,server=on,wait=off"]
         (folder / "sha256.txt").write_text("".join(
             f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p}\n" for p in (elf, image)))
         with guest(args, folder) as child:
-            if label == "gdb":
+            if shell:
+                result = shell_session(folder, child, elf, firmware, deadline, label.split("-")[1])
+            elif label == "gdb":
                 result = debugger(folder, child, elf, deadline)
             elif variant.startswith("ktest/"):
                 result = classify_ktest(folder, child, elf, Path(variant).name, firmware, deadline)
@@ -457,6 +598,8 @@ def test_case(root, label, firmware, cpu, variant, timeout, smp=1, hpet=True):
                 result = classify(folder, child, elf, firmware, deadline)
         if result == "PASS" and label != "gdb":
             output = read_log(folder / "serial.log")
+            if shell:
+                output = output.split(SHELL_MARKER, 1)[0]
             if (not verify_acpi(output, firmware, smp, hpet) or not verify_irq(output) or
                     not verify_time(output, hpet, utc_start, time.time())):
                 result = "FAIL"
@@ -486,6 +629,11 @@ def suite(mode, timeout):
     cases = [(f"{fw.lower()}-{cpu}-{i}", fw, cpu, "") for cpu in ("max", "qemu64")
              for fw in ("UEFI", "BIOS") for i in (1, 2)]
     cases.append(("gdb", "UEFI", "max", ""))
+    if mode == "shell":
+        cases = [(f"shell-{action}-{fw.lower()}-{cpu}", fw, cpu, variant)
+                 for fw in ("BIOS", "UEFI")
+                 for action, cpu, variant in (("live", "max", "shell"), ("live", "qemu64", "shell"),
+                                              ("absent", "max", "shell"), ("panic", "max", "debug"))]
     if mode == "ktest":
         cases = [(f"{name}-{fw.lower()}-{cpu}", fw, cpu, "ktest/" + name)
                  for fw in ("BIOS", "UEFI") for cpu in ("max", "qemu64")
@@ -533,7 +681,7 @@ def interactive(mode, bios, headless, shell):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["test", "negative", "broken", "debug", "run", "ktest"])
+    parser.add_argument("mode", choices=["test", "negative", "broken", "debug", "run", "ktest", "shell"])
     parser.add_argument("--shell", action="store_true")
     parser.add_argument("--bios", action="store_true")
     parser.add_argument("--headless", action="store_true")
@@ -541,7 +689,7 @@ if __name__ == "__main__":
     options = parser.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
-        if options.mode in ("test", "negative", "broken", "ktest"):
+        if options.mode in ("test", "negative", "broken", "ktest", "shell"):
             sys.exit(suite(options.mode, options.timeout))
         sys.exit(interactive(options.mode, options.bios, options.headless, options.shell))
     except KeyboardInterrupt:
