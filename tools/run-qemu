@@ -551,6 +551,11 @@ def shell_session(folder, child, elf, firmware, deadline, action):
                 "Unknown kernel test" not in command("ktest missing") or
                 "KTEST console_selftest PASS" not in command("ktest console_selftest")):
             return "FAIL"
+        # Fresh-boot tests must also reset their counters between shell calls.
+        for name in ("tables_selftest", "bp_selftest"):
+            for _ in range(2):
+                if f"KTEST {name} PASS" not in command("ktest " + name):
+                    return "FAIL"
         uart.sendall(b"log\r")
         # History includes earlier prompts, so wait for the replayed log command.
         if "COM1 IRQ4 + PS/2 IRQ1" not in receive("chitos> log\r\nchitos> "):

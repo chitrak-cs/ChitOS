@@ -121,6 +121,7 @@ KTEST(tables_selftest, "x86", false)
             KASSERT(target != vector_entries[i - 1]);
     }
     KASSERT(idt[8].ist == 1 && tss.ist[0] == kernel_stacks[1].top);
+    ist_seen = 0;
     interrupt_set_handler(2, check_ist);
     interrupt_set_handler(18, check_ist);
     // Synthetic entries only. Neither vector takes a hardware error code.

@@ -56,6 +56,7 @@ static void breakpoint(const struct interrupt_frame *f)
 
 KTEST(bp_selftest, "x86", false)
 {
+    breakpoints = 0;
     interrupt_set_handler(3, breakpoint);
     // Deliberately enter with DF set. C must run with DF clear and IRETQ
     // must restore it. Capture the resumed flags and restore ABI state
